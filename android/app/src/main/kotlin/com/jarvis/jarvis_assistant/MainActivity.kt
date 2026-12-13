@@ -2,6 +2,7 @@ package com.jarvis.jarvis_assistant
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.provider.AlarmClock
@@ -35,6 +36,10 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                     "openCamera" -> result.success(openCamera())
+                    "callNumber" -> {
+                        val number = call.argument<String>("number")
+                        result.success(number != null && callNumber(number))
+                    }
                     "setAlarm" -> {
                         val hour = call.argument<Int>("hour") ?: 7
                         val minute = call.argument<Int>("minute") ?: 0
@@ -65,6 +70,18 @@ class MainActivity : FlutterActivity() {
 
     private fun isAppInstalled(packageName: String): Boolean {
         return packageManager.getLaunchIntentForPackage(packageName) != null
+    }
+
+    /** Place the call directly (needs CALL_PHONE permission). */
+    private fun callNumber(number: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number"))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun openCamera(): Boolean {

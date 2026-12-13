@@ -58,14 +58,14 @@ class EdgeTts {
     IOWebSocketChannel? channel;
     try {
       channel = IOWebSocketChannel.connect(uri, headers: _headers);
-      await channel.ready.timeout(const Duration(seconds: 10));
+      await channel.ready.timeout(const Duration(seconds: 4));
 
       channel.sink.add(_configFrame());
       channel.sink.add(_ssmlFrame(trimmed, voice: voice, lang: lang));
 
       final audio = BytesBuilder(copy: false);
       await for (final message in channel.stream.timeout(
-        const Duration(seconds: 15),
+        const Duration(seconds: 8),
       )) {
         if (message is String) {
           if (message.contains('Path:turn.end')) break;

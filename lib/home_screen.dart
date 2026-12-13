@@ -24,6 +24,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _textController = TextEditingController();
 
   JarvisState _state = JarvisState.idle;
+  bool _voiceFailed = false;
   String _cardLabel = 'JARVIS';
   String _cardText =
       'At your service, Sir. Tap the microphone and tell me what you need.';
@@ -33,6 +34,15 @@ class _HomeScreenState extends State<HomeScreen> {
     if (hour < 12) return 'Good morning, Sir.';
     if (hour < 17) return 'Good afternoon, Sir.';
     return 'Good evening, Sir.';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Warm up speech in/out so the first tap answers fast.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_voice.warmUp());
+    });
   }
 
   @override
@@ -143,9 +153,12 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       });
     }
-    await _voice.speak(reply, hint: hint);
+    final spoke = await _voice.speak(reply, hint: hint);
     if (mounted && _state == JarvisState.speaking) {
-      setState(() => _state = JarvisState.idle);
+      setState(() {
+        _state = JarvisState.idle;
+        _voiceFailed = !spoke;
+      });
     }
   }
 
@@ -218,6 +231,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 20),
                   _buildResponseCard(),
+                  if (_voiceFailed) ...[
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Voice output failed — check media volume and '
+                      'Text-to-speech in phone Settings.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFFFCA5A5),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   _buildChips(),
                   const SizedBox(height: 18),

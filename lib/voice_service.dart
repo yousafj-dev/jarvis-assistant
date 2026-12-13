@@ -38,6 +38,21 @@ class VoiceService {
   bool get isListening => _stt.isListening;
   bool get isSpeaking => _speaking;
 
+  /// Prepare speech in/out at app start so the first tap does not
+  /// pay the plugin initialization cost. Never prompts for the
+  /// microphone permission — that happens on the first listen.
+  Future<void> warmUp() async {
+    unawaited(_initStt());
+    try {
+      await _deviceTts.setSpeechRate(0.5);
+      await _deviceTts.setPitch(1.0);
+      await _deviceTts.setVolume(1.0);
+      await _deviceTts.awaitSpeakCompletion(true);
+    } catch (_) {
+      // Device voice warms up on first use instead.
+    }
+  }
+
   // ------------------------------------------------------------------
   // Speech in
   // ------------------------------------------------------------------
@@ -133,7 +148,7 @@ class VoiceService {
           partialResults: true,
           cancelOnError: true,
           listenFor: const Duration(seconds: 30),
-          pauseFor: const Duration(seconds: 3),
+          pauseFor: const Duration(milliseconds: 1200),
         ),
       );
       return true;
@@ -186,10 +201,11 @@ class VoiceService {
 
   /// Speak [text] aloud. [hint] is the language the user used, so a
   /// Roman Urdu reply keeps the Urdu voice. Completes when speech
-  /// finishes or [stopSpeaking] is called.
-  Future<void> speak(String text, {JarvisLanguage? hint}) async {
+  /// finishes or [stopSpeaking] is called. Returns true when a
+  /// voice actually played, false when every voice path failed.
+  Future<bool> speak(String text, {JarvisLanguage? hint}) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty) return true;
     await stopSpeaking();
 
     final language = _pickLanguage(trimmed, hint);
@@ -202,26 +218,29 @@ class VoiceService {
     final completer = Completer<void>();
     _speakCompleter = completer;
     try {
+      // Hard cap: if the human voice cannot start quickly, fall
+      // back to the device voice instead of leaving silence.
       final bytes = await EdgeTts.synthesize(
         trimmed,
         voice: voice,
         lang: langCode,
-      );
-      if (!_speaking) return; // Stopped while synthesizing.
+      ).timeout(const Duration(seconds: 9), onTimeout: () => null);
+      if (!_speaking) return true; // Stopped while synthesizing.
       if (bytes != null && bytes.isNotEmpty) {
         await _playMp3(bytes, trimmed, completer);
-        return;
+        return true;
       }
-      await _speakWithDeviceVoice(trimmed, langCode, completer);
+      return await _speakWithDeviceVoice(trimmed, langCode, completer);
     } catch (_) {
       // Edge path failed mid-way; still answer with the device voice.
       if (_speaking) {
         try {
-          await _speakWithDeviceVoice(trimmed, langCode, completer);
+          return await _speakWithDeviceVoice(trimmed, langCode, completer);
         } catch (_) {
           // Give up quietly; the reply is already on screen.
         }
       }
+      return false;
     } finally {
       _speaking = false;
       if (!completer.isCompleted) completer.complete();
@@ -263,7 +282,8 @@ class VoiceService {
     ]);
   }
 
-  Future<void> _speakWithDeviceVoice(
+  /// On-device voice fallback. True when speech was queued.
+  Future<bool> _speakWithDeviceVoice(
     String text,
     String langCode,
     Completer<void> completer,
@@ -271,14 +291,27 @@ class VoiceService {
     // Natural 1x speed: flutter_tts 0.5 is roughly normal on Android.
     await _deviceTts.setSpeechRate(0.5);
     await _deviceTts.setPitch(1.0);
-    final set = await _deviceTts.setLanguage(langCode);
-    if (set != 1 && langCode != 'en-GB') {
-      // Urdu voice pack missing on this device; English is the
-      // last resort so the user still hears a reply.
-      await _deviceTts.setLanguage('en-GB');
+    await _deviceTts.setVolume(1.0);
+    // Try the reply language first, then English variants, so a
+    // missing Urdu voice pack never means silence.
+    var languageSet = false;
+    for (final candidate in [langCode, 'en-GB', 'en-US']) {
+      final set = await _deviceTts.setLanguage(candidate);
+      if (set == 1) {
+        languageSet = true;
+        break;
+      }
     }
+    if (!languageSet) return false;
     await _deviceTts.awaitSpeakCompletion(true);
-    await Future.any([_deviceTts.speak(text), completer.future]);
+    // Safety timeout so the orb can never stick on SPEAKING.
+    final estimateSeconds = (text.length / 11).clamp(4, 90).toDouble();
+    final result = await Future.any<dynamic>([
+      _deviceTts.speak(text),
+      completer.future.then((_) => 1),
+      Future.delayed(Duration(seconds: estimateSeconds.ceil()), () => 1),
+    ]);
+    return result == 1;
   }
 
   Future<void> stopSpeaking() async {

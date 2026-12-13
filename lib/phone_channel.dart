@@ -31,6 +31,19 @@ class PhoneChannel {
     }
   }
 
+  /// Place a phone call directly to [number].
+  /// False if the call permission is missing or the call fails.
+  static Future<bool> callNumber(String number) async {
+    try {
+      return await _channel.invokeMethod<bool>('callNumber', {
+            'number': number,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Open the system camera via intent.
   static Future<bool> openCamera() async {
     try {

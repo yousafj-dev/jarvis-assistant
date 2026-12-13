@@ -10,7 +10,7 @@ class BrainService {
   static const String _systemPrompt =
       'You are JARVIS, a polite, witty British-butler AI assistant, '
       'like Iron Man\'s Jarvis. Address the user as "Sir". '
-      'Be concise: 1-3 sentences unless asked for more detail. '
+      'Be concise: 1-2 short sentences unless asked for more detail. '
       'ALWAYS reply in the same language the user used: Urdu script '
       'if they used Urdu script, Roman Urdu if they used Roman Urdu, '
       'English if they used English. '
@@ -44,7 +44,7 @@ class BrainService {
               ],
             }),
           )
-          .timeout(const Duration(seconds: 25));
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode != 200) return _fallbackReply;
       final reply = _extractReply(response.body);

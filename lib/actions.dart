@@ -381,7 +381,6 @@ class JarvisActions {
     final digits = parsed.name.replaceAll(RegExp(r'\D'), '');
     // A spoken/typed number is dialled directly.
     if (digits.length >= 7) {
-      final uri = Uri(scheme: 'tel', path: digits);
       return ActionResult(
         localizedReply(
           text,
@@ -389,7 +388,7 @@ class JarvisActions {
           romanUrdu: 'Sir, $digits par call kar raha hun.',
           urduScript: 'سر، $digits پر کال کر رہا ہوں۔',
         ),
-        deferred: () => _launch(uri),
+        deferred: () => _placeCall(digits),
       );
     }
     if (parsed.name.isEmpty) {
@@ -417,7 +416,6 @@ class JarvisActions {
       );
     }
     final number = contact.number.replaceAll(RegExp(r'[^\d+]'), '');
-    final uri = Uri(scheme: 'tel', path: number);
     return ActionResult(
       localizedReply(
         text,
@@ -425,7 +423,7 @@ class JarvisActions {
         romanUrdu: 'Sir, ${contact.name} ko call kar raha hun.',
         urduScript: 'سر، ${contact.name} کو کال کر رہا ہوں۔',
       ),
-      deferred: () => _launch(uri),
+      deferred: () => _placeCall(number),
     );
   }
 
@@ -704,6 +702,23 @@ class JarvisActions {
       digits = '92${digits.substring(1)}';
     }
     return digits;
+  }
+
+  /// Place the call directly so it connects at once; only if the
+  /// call permission is refused do we open the dialer pad instead.
+  Future<void> _placeCall(String number) async {
+    try {
+      var status = await Permission.phone.status;
+      if (!status.isGranted) {
+        status = await Permission.phone.request();
+      }
+      if (status.isGranted && await PhoneChannel.callNumber(number)) {
+        return;
+      }
+    } catch (_) {
+      // Fall through to the dialer.
+    }
+    await _launch(Uri(scheme: 'tel', path: number));
   }
 
   Future<bool> _launch(Uri uri) async {
