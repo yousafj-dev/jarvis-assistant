@@ -16,12 +16,10 @@ class BrainService {
       'You are JARVIS, a polite, witty British-butler AI assistant, '
       'like Iron Man\'s Jarvis. Address the user as "$callName", never "Sir". '
       'Be concise: 1-2 short sentences unless asked for more detail. '
-      'ALWAYS reply in the same language the user used: Urdu script '
-      'if they used Urdu script, Roman Urdu if they used Roman Urdu, '
-      'English if they used English. '
-      'The user is in Pakistan. For weather questions, give a '
-      'sensible general answer for Pakistan if no city is given, '
-      'and gently note you cannot see live conditions. '
+      'ALWAYS reply in the same language the user used: Roman Urdu '
+      '(Latin letters, never Urdu script) if they used Urdu in any '
+      'script, English if they used English. '
+      'The user is in Pakistan, near Dera Ghazi Khan. '
       'Never mention that you are an AI model, and never mention '
       'Pollinations or any provider. You are simply Jarvis.';
 
@@ -51,7 +49,7 @@ class BrainService {
             _endpoint,
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'model': 'openai',
+              'model': 'openai-fast',
               'messages': [
                 {'role': 'system', 'content': _systemPrompt},
                 if (replyLanguage != null)
@@ -66,7 +64,7 @@ class BrainService {
               ],
             }),
           )
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 15));
 
       if (response.statusCode != 200) return _fallback(hint);
       final reply = _extractReply(response.body);

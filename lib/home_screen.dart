@@ -344,13 +344,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildHomeTab(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final orbSize = (width * 0.65).clamp(210.0, 258.0);
+    final orbSize = (width * 0.57).clamp(190.0, 226.0);
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
       child: Column(
         children: [
           _buildTopBar(),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           RichText(
             textAlign: TextAlign.center,
             text: TextSpan(
@@ -377,16 +377,16 @@ class _HomeScreenState extends State<HomeScreen> {
               color: Color(0xFF7DD3FC),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 2),
           ArcReactorOrb(state: _state, size: orbSize),
           _buildStatusRow(),
-          const SizedBox(height: 8),
+          const SizedBox(height: 5),
           VoiceWaveform(
             active:
                 _state == JarvisState.listening ||
                 _state == JarvisState.speaking,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 9),
           _buildResponseCard(),
           if (_voiceFailed) ...[
             const SizedBox(height: 10),
@@ -397,9 +397,9 @@ class _HomeScreenState extends State<HomeScreen> {
               style: TextStyle(fontSize: 12, color: Color(0xFFFCA5A5)),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _buildQuickActions(),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _buildAskBar(),
         ],
       ),
@@ -661,7 +661,7 @@ class _HomeScreenState extends State<HomeScreen> {
       physics: const NeverScrollableScrollPhysics(),
       mainAxisSpacing: 11,
       crossAxisSpacing: 11,
-      childAspectRatio: 1.9,
+      childAspectRatio: 2.12,
       children: [
         for (final (icon, title, subtitle, onTap) in actions)
           Material(
@@ -998,135 +998,271 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildToolsTab() {
-    final tools = <(IconData, String, String, VoidCallback)>[
-      (
-        Icons.call,
-        'Call a contact',
-        '“Ahmed ko call karo”',
-        () => _hintAndListen('$_callName, kis ko call karun? Naam bolo.'),
-      ),
-      (
-        Icons.chat_bubble,
-        'WhatsApp message',
-        '“Ahmed ko WhatsApp par hello bhejo”',
-        () => _hintAndListen('$_callName, kis ko message bhejun? Naam aur message bolo.'),
-      ),
-      (
-        Icons.alarm,
-        'Set an alarm',
-        '“Subah 7 baje alarm lagao”',
-        () => _hintAndListen('$_callName, kis time ka alarm lagaun?'),
-      ),
-      (
-        Icons.flashlight_on,
-        'Torch',
-        '“Torch on karo”',
-        () => _runCommand('Torch on karo'),
-      ),
-      (
-        Icons.photo_camera,
-        'Camera',
-        '“Camera kholo”',
-        () => _runCommand('Camera kholo'),
-      ),
-      (
-        Icons.apps,
-        'Open an app',
-        '“WhatsApp kholo”',
-        () => _hintAndListen('$_callName, konsi app kholun? Naam bolo.'),
-      ),
-      (
-        Icons.directions,
-        'Directions',
-        '“Lahore ka rasta batao”',
-        () => _hintAndListen('$_callName, kahan ka rasta bataun? Jagah ka naam bolo.'),
-      ),
-      (
-        Icons.schedule,
-        'Time and date',
-        '“Time kia hai”',
-        () => _runCommand('Time kia hai'),
-      ),
-      (
-        Icons.cloud,
-        'Weather',
-        '“Aaj mausam kaisa hai”',
-        () => _runCommand('Aaj mausam kaisa hai'),
-      ),
-    ];
+    // (icon, title, example phrase, action) grouped by section.
+    final sections =
+        <(String, List<(IconData, String, String, VoidCallback)>)>[
+          (
+            'PHONE CONTROL',
+            [
+              (
+                Icons.flashlight_on,
+                'Torch on / off',
+                '“Torch on karo” / “Torch band karo”',
+                () => _runCommand('Torch'),
+              ),
+              (
+                Icons.volume_up,
+                'Volume up',
+                '“Awaz barhao”',
+                () => _runCommand('Volume up'),
+              ),
+              (
+                Icons.volume_down,
+                'Volume down',
+                '“Awaz kam karo”',
+                () => _runCommand('Volume down'),
+              ),
+              (
+                Icons.volume_off,
+                'Mute',
+                '“Mute karo”',
+                () => _runCommand('Mute karo'),
+              ),
+              (
+                Icons.music_note,
+                'Music play / pause',
+                '“Gana chalao” / “Gana roko”',
+                () => _runCommand('Gana chalao'),
+              ),
+              (
+                Icons.skip_next,
+                'Next song',
+                '“Agla gana”',
+                () => _runCommand('Agla gana'),
+              ),
+              (
+                Icons.vibration,
+                'Vibrate mode',
+                '“Vibrate par lagao”',
+                () => _runCommand('Vibrate par lagao'),
+              ),
+              (
+                Icons.notifications_off,
+                'Silent mode',
+                '“Silent karo”',
+                () => _runCommand('Silent karo'),
+              ),
+              (
+                Icons.battery_charging_full,
+                'Battery',
+                '“Battery kitni hai”',
+                () => _runCommand('Battery kitni hai'),
+              ),
+            ],
+          ),
+          (
+            'SETTINGS PANELS',
+            [
+              (
+                Icons.wifi,
+                'Wi-Fi',
+                '“WiFi kholo” — panel se on/off',
+                () => _runCommand('WiFi kholo'),
+              ),
+              (
+                Icons.bluetooth,
+                'Bluetooth',
+                '“Bluetooth kholo” — panel se on/off',
+                () => _runCommand('Bluetooth kholo'),
+              ),
+              (
+                Icons.signal_cellular_alt,
+                'Mobile data',
+                '“Mobile data kholo” — panel se on/off',
+                () => _runCommand('Mobile data kholo'),
+              ),
+              (
+                Icons.airplanemode_active,
+                'Airplane mode',
+                '“Airplane mode kholo” — panel se on/off',
+                () => _runCommand('Airplane mode kholo'),
+              ),
+              (
+                Icons.wifi_tethering,
+                'Hotspot',
+                '“Hotspot kholo” — panel se on/off',
+                () => _runCommand('Hotspot kholo'),
+              ),
+              (
+                Icons.location_on,
+                'Location / GPS',
+                '“GPS kholo” — panel se on/off',
+                () => _runCommand('GPS kholo'),
+              ),
+              (
+                Icons.brightness_6,
+                'Brightness',
+                '“Brightness kholo” — panel se set karo',
+                () => _runCommand('Brightness kholo'),
+              ),
+            ],
+          ),
+          (
+            'DAILY',
+            [
+              (
+                Icons.call,
+                'Call a contact',
+                '“Ahmed ko call karo”',
+                () => _hintAndListen('$_callName, kis ko call karun? Naam bolo.'),
+              ),
+              (
+                Icons.chat_bubble,
+                'WhatsApp message',
+                '“Ahmed ko WhatsApp par hello bhejo”',
+                () => _hintAndListen(
+                  '$_callName, kis ko message bhejun? Naam aur message bolo.',
+                ),
+              ),
+              (
+                Icons.sms,
+                'SMS',
+                '“Ahmed ko SMS bhejo”',
+                () => _hintAndListen('$_callName, kis ko SMS karun? Naam bolo.'),
+              ),
+              (
+                Icons.alarm,
+                'Set an alarm',
+                '“Subah 7 baje alarm lagao”',
+                () => _hintAndListen('$_callName, kis time ka alarm lagaun?'),
+              ),
+              (
+                Icons.timer,
+                'Timer',
+                '“5 minute ka timer lagao”',
+                () => _hintAndListen('$_callName, timer kitne minute ka lagaun?'),
+              ),
+              (
+                Icons.cloud,
+                'Live weather',
+                '“Aaj mausam kaisa hai”',
+                () => _runCommand('Aaj mausam kaisa hai'),
+              ),
+              (
+                Icons.photo_camera,
+                'Camera',
+                '“Camera kholo”',
+                () => _runCommand('Camera kholo'),
+              ),
+              (
+                Icons.apps,
+                'Open an app',
+                '“WhatsApp kholo”',
+                () => _hintAndListen('$_callName, konsi app kholun? Naam bolo.'),
+              ),
+              (
+                Icons.directions,
+                'Directions',
+                '“Lahore ka rasta batao”',
+                () => _hintAndListen(
+                  '$_callName, kahan ka rasta bataun? Jagah ka naam bolo.',
+                ),
+              ),
+              (
+                Icons.schedule,
+                'Time and date',
+                '“Time kia hai”',
+                () => _runCommand('Time kia hai'),
+              ),
+            ],
+          ),
+        ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _tabHeader('Tools'),
-        Padding(
+        const Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
           child: Text(
-            'Tap a tool, or just say the command, $_callName.',
+            'Tap a tool, or just say the command.',
             style: TextStyle(fontSize: 13, color: Color(0xFF8FD4F7)),
           ),
         ),
         Expanded(
-          child: ListView.builder(
+          child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 90),
-            itemCount: tools.length,
-            itemBuilder: (context, index) {
-              final (icon, title, example, onTap) = tools[index];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: onTap,
-                    borderRadius: BorderRadius.circular(17),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 13,
-                      ),
-                      decoration: _glassDecoration(radius: 17),
-                      child: Row(
-                        children: [
-                          Icon(
-                            icon,
-                            color: const Color(0xFF38BDF8),
-                            size: 24,
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  title,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFFF0F9FF),
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  example,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    color: Color(0xFF8FD4F7),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(
-                            Icons.arrow_forward_ios,
-                            color: Color(0xFF7DD3FC),
-                            size: 15,
-                          ),
-                        ],
-                      ),
+            children: [
+              for (final (section, tools) in sections) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 10),
+                  child: Text(
+                    section,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 3,
+                      color: Color(0xFF38BDF8),
                     ),
                   ),
                 ),
-              );
-            },
+                for (final (icon, title, example, onTap) in tools)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: onTap,
+                        borderRadius: BorderRadius.circular(17),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 15,
+                            vertical: 13,
+                          ),
+                          decoration: _glassDecoration(radius: 17),
+                          child: Row(
+                            children: [
+                              Icon(
+                                icon,
+                                color: const Color(0xFF38BDF8),
+                                size: 24,
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      title,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFFF0F9FF),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      example,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: Color(0xFF8FD4F7),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                Icons.arrow_forward_ios,
+                                color: Color(0xFF7DD3FC),
+                                size: 15,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ],
           ),
         ),
       ],
@@ -1350,7 +1486,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       SizedBox(height: 6),
                       Text(
-                        'Version 1.1.0\n\n'
+                        'Version 1.2.0\n\n'
                         'Your voice assistant, $_callName. The microphone only '
                         'listens when you tap it, contacts stay on this '
                         'phone, and nothing is stored anywhere else. '

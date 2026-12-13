@@ -126,15 +126,16 @@ JarvisLanguage detectLanguage(String text) {
   return JarvisLanguage.english;
 }
 
-/// Pick a reply string in the same style the user used:
-/// Urdu script, Roman Urdu, or English.
+/// Pick a reply string: Roman Urdu for any Urdu input (the user's
+/// preference — Urdu script replies are not wanted), else English.
+/// [urduScript] is kept for call-site compatibility and unused.
 String localizedReply(
   String userText, {
   required String english,
   required String romanUrdu,
   required String urduScript,
 }) {
-  if (containsUrduScript(userText)) return urduScript;
+  if (containsUrduScript(userText)) return romanUrdu;
   if (detectLanguage(userText) == JarvisLanguage.urdu) return romanUrdu;
   return english;
 }

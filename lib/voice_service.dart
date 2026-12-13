@@ -181,7 +181,7 @@ class VoiceService {
         partialResults: true,
         cancelOnError: true,
         listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(milliseconds: 1800),
+        pauseFor: const Duration(milliseconds: 1500),
       ),
     );
   }
@@ -287,7 +287,7 @@ class VoiceService {
         trimmed,
         voice: voice,
         lang: langCode,
-      ).timeout(const Duration(seconds: 9), onTimeout: () => null);
+      ).timeout(const Duration(seconds: 7), onTimeout: () => null);
       if (!_speaking) return true; // Stopped while synthesizing.
       if (bytes != null && bytes.isNotEmpty) {
         await _playMp3(bytes, trimmed, completer);

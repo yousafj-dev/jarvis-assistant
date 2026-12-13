@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'language.dart';
 import 'phone_channel.dart';
+import 'weather_service.dart';
 
 /// Result of a handled phone action: what Jarvis says, plus an
 /// optional deferred step (e.g. opening the dialer) that runs just
@@ -88,6 +89,18 @@ class JarvisActions {
     'play store': 'com.android.vending',
     'gmail': 'com.google.android.gm',
     'tiktok': 'com.zhiliaoapp.musically',
+    'telegram': 'org.telegram.messenger',
+    'snapchat': 'com.snapchat.android',
+    'messenger': 'com.facebook.orca',
+    'calculator': 'com.google.android.calculator',
+    'calendar': 'com.google.android.calendar',
+    'clock': 'com.google.android.deskclock',
+    'files': 'com.google.android.apps.nbu.files',
+    'drive': 'com.google.android.apps.docs',
+    'contacts': 'com.google.android.contacts',
+    'phone': 'com.google.android.dialer',
+    'messages': 'com.google.android.apps.messaging',
+    'youtube music': 'com.google.android.apps.youtube.music',
   };
 
   /// Handle [rawText] as a phone action, or return null to let the
@@ -98,7 +111,15 @@ class JarvisActions {
     final lower = text.toLowerCase();
 
     if (_isFlashlight(lower)) return _flashlight(text, lower);
+    if (_isTimer(lower)) return _timer(text, lower);
     if (_isAlarm(lower)) return _alarm(text);
+    if (_isVolume(lower)) return _volume(text, lower);
+    if (_isMedia(lower)) return _media(text, lower);
+    if (_isBattery(lower)) return _battery(text);
+    if (_isRinger(lower)) return _ringer(text, lower);
+    if (_isSettingsPanel(lower)) return _settingsPanel(text, lower);
+    if (_isWeather(lower)) return _weather(text, lower);
+    if (_isSms(lower)) return _sms(text, lower);
     if (_isOpenApp(lower)) return _openApp(text, lower);
     if (_isWhatsApp(lower)) return _whatsApp(text, lower);
     if (_isCall(lower)) return _call(text, lower);
@@ -113,9 +134,13 @@ class JarvisActions {
 
   bool _isFlashlight(String lower) =>
       lower.contains('flashlight') ||
+      lower.contains('flash light') ||
       lower.contains('torch') ||
       lower.contains('tarch') ||
-      lower.contains('ٹارچ');
+      lower.contains('batti') ||
+      lower.contains('ٹارچ') ||
+      lower.contains('فلیش') ||
+      lower.contains('لائٹ');
 
   Future<ActionResult> _flashlight(String text, String lower) async {
     final turnOff =
@@ -297,6 +322,18 @@ class JarvisActions {
     'play store' => 'Play Store',
     'gmail' => 'Gmail',
     'tiktok' => 'TikTok',
+    'telegram' => 'Telegram',
+    'snapchat' => 'Snapchat',
+    'messenger' => 'Messenger',
+    'calculator' => 'Calculator',
+    'calendar' => 'Calendar',
+    'clock' => 'Clock',
+    'files' => 'Files',
+    'drive' => 'Drive',
+    'contacts' => 'Contacts',
+    'phone' => 'Phone',
+    'messages' => 'Messages',
+    'youtube music' => 'YouTube Music',
     _ => key,
   };
 
@@ -306,7 +343,7 @@ class JarvisActions {
 
   bool _isWhatsApp(String lower) =>
       lower.contains('whatsapp') ||
-      RegExp(r'^(message|mesage|text|sms)\b').hasMatch(lower) ||
+      RegExp(r'^(message|mesage|text)\b').hasMatch(lower) ||
       lower.contains('message bhejo') ||
       lower.contains('message karo') ||
       lower.contains('message to') ||
@@ -731,4 +768,372 @@ class JarvisActions {
       return false;
     }
   }
+  // ------------------------------------------------------------------
+  // Timer
+  // ------------------------------------------------------------------
+
+  bool _isTimer(String lower) =>
+      lower.contains('timer') || lower.contains('ٹائمر');
+
+  Future<ActionResult> _timer(String text, String lower) async {
+    final match = RegExp(r'(\d+)\s*(minute|min|second|sec|منٹ|سیکنڈ)')
+        .firstMatch(lower);
+    if (match == null) {
+      return ActionResult(
+        localizedReply(
+          text,
+          english: 'How many minutes for the timer, $callName?',
+          romanUrdu: '$callName, timer kitne minute ka lagaun?',
+          urduScript: '',
+        ),
+      );
+    }
+    final amount = int.parse(match.group(1)!);
+    final unit = match.group(2)!;
+    final seconds = (unit.startsWith('sec') || unit == 'سیکنڈ')
+        ? amount
+        : amount * 60;
+    final ok = await PhoneChannel.setTimer(seconds, 'Jarvis timer');
+    final label = seconds >= 60 ? '${seconds ~/ 60} minute' : '$seconds second';
+    return ActionResult(
+      localizedReply(
+        text,
+        english: ok
+            ? 'Timer set for $label, $callName.'
+            : "I couldn't set the timer, $callName.",
+        romanUrdu: ok
+            ? '$callName, $label ka timer laga diya hai.'
+            : '$callName, timer nahi lag saka.',
+        urduScript: '',
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Volume
+  // ------------------------------------------------------------------
+
+  bool _isVolume(String lower) =>
+      lower.contains('volume') ||
+      lower.contains('awaz') ||
+      lower.contains('آواز') ||
+      lower.contains('mute');
+
+  Future<ActionResult> _volume(String text, String lower) async {
+    final String action;
+    final String doneEn;
+    final String doneUr;
+    if (lower.contains('mute') ||
+        lower.contains('khamosh') ||
+        lower.contains('خاموش') ||
+        lower.contains('band')) {
+      action = 'mute';
+      doneEn = 'Volume muted, $callName.';
+      doneUr = '$callName, awaz band kar di hai.';
+    } else if (lower.contains('full') ||
+        lower.contains('max') ||
+        lower.contains('puri') ||
+        lower.contains('پوری')) {
+      action = 'max';
+      doneEn = 'Volume at full, $callName.';
+      doneUr = '$callName, awaz puri kar di hai.';
+    } else if (lower.contains('kam') ||
+        lower.contains('down') ||
+        lower.contains('low') ||
+        lower.contains('کم')) {
+      action = 'down';
+      doneEn = 'Volume down, $callName.';
+      doneUr = '$callName, awaz kam kar di hai.';
+    } else {
+      action = 'up';
+      doneEn = 'Volume up, $callName.';
+      doneUr = '$callName, awaz barha di hai.';
+    }
+    final ok = await PhoneChannel.volume(action);
+    return ActionResult(
+      localizedReply(
+        text,
+        english: ok ? doneEn : "I couldn't change the volume, $callName.",
+        romanUrdu: ok ? doneUr : '$callName, awaz nahi badal saka.',
+        urduScript: '',
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Music control
+  // ------------------------------------------------------------------
+
+  bool _isMedia(String lower) =>
+      lower.contains('gana') ||
+      lower.contains('گانا') ||
+      lower.contains('music') ||
+      lower.contains('pause') ||
+      lower.contains('next song') ||
+      lower.contains('agla gana');
+
+  Future<ActionResult> _media(String text, String lower) async {
+    final String action;
+    final String doneEn;
+    final String doneUr;
+    if (lower.contains('next') || lower.contains('agla')) {
+      action = 'next';
+      doneEn = 'Next song, $callName.';
+      doneUr = '$callName, agla gana laga diya hai.';
+    } else if (lower.contains('previous') ||
+        lower.contains('pichla') ||
+        lower.contains('back')) {
+      action = 'previous';
+      doneEn = 'Previous song, $callName.';
+      doneUr = '$callName, pichla gana laga diya hai.';
+    } else if (lower.contains('pause') ||
+        lower.contains('roko') ||
+        lower.contains('روکو') ||
+        lower.contains('band')) {
+      action = 'playPause';
+      doneEn = 'Paused, $callName.';
+      doneUr = '$callName, gana rok diya hai.';
+    } else {
+      action = 'playPause';
+      doneEn = 'Playing, $callName.';
+      doneUr = '$callName, gana chala diya hai.';
+    }
+    final ok = await PhoneChannel.media(action);
+    return ActionResult(
+      localizedReply(
+        text,
+        english: ok ? doneEn : "I couldn't control the music, $callName.",
+        romanUrdu: ok ? doneUr : '$callName, gana control nahi ho saka.',
+        urduScript: '',
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Battery
+  // ------------------------------------------------------------------
+
+  bool _isBattery(String lower) =>
+      lower.contains('battery') || lower.contains('بیٹری');
+
+  Future<ActionResult> _battery(String text) async {
+    final level = await PhoneChannel.batteryLevel();
+    if (level < 0) {
+      return ActionResult(
+        localizedReply(
+          text,
+          english: "I couldn't read the battery, $callName.",
+          romanUrdu: '$callName, battery nahi parh saka.',
+          urduScript: '',
+        ),
+      );
+    }
+    return ActionResult(
+      localizedReply(
+        text,
+        english: 'Battery is at $level percent, $callName.',
+        romanUrdu: '$callName, battery $level percent hai.',
+        urduScript: '',
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Ringer mode
+  // ------------------------------------------------------------------
+
+  bool _isRinger(String lower) =>
+      lower.contains('vibrate') ||
+      lower.contains('silent') ||
+      lower.contains('ring par') ||
+      lower.contains('وائبریٹ');
+
+  Future<ActionResult> _ringer(String text, String lower) async {
+    final String mode;
+    final String doneEn;
+    final String doneUr;
+    if (lower.contains('vibrate') || lower.contains('وائبریٹ')) {
+      mode = 'vibrate';
+      doneEn = 'Phone is on vibrate, $callName.';
+      doneUr = '$callName, phone vibrate par laga diya hai.';
+    } else if (lower.contains('silent')) {
+      mode = 'silent';
+      doneEn = 'Phone is silent, $callName.';
+      doneUr = '$callName, phone silent kar diya hai.';
+    } else {
+      mode = 'normal';
+      doneEn = 'Ringer is back on, $callName.';
+      doneUr = '$callName, ring wapas on kar di hai.';
+    }
+    final ok = await PhoneChannel.ringer(mode);
+    if (!ok) {
+      // Silent often needs Do Not Disturb access; open that panel.
+      return ActionResult(
+        localizedReply(
+          text,
+          english:
+              '$callName, Android needs permission for that. Opening the panel — allow it there once.',
+          romanUrdu:
+              '$callName, is ke liye Android ki permission chahiye. Panel khol raha hun, wahan ek dafa allow kar do.',
+          urduScript: '',
+        ),
+        deferred: () => PhoneChannel.settingsPanel('dnd'),
+      );
+    }
+    return ActionResult(
+      localizedReply(text, english: doneEn, romanUrdu: doneUr, urduScript: ''),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Settings panels (Wi-Fi, Bluetooth, data, ...)
+  // Android does not let apps flip these directly, so Jarvis opens
+  // the exact panel where the user taps on/off.
+  // ------------------------------------------------------------------
+
+  static const Map<String, List<String>> _panelKeywords = {
+    'wifi': ['wifi', 'wi-fi', 'وائی فائی'],
+    'bluetooth': ['bluetooth', 'بلوٹوتھ'],
+    'data': ['mobile data', 'data on', 'data off', 'data kholo'],
+    'airplane': ['airplane', 'flight mode', 'جہاز'],
+    'hotspot': ['hotspot', 'ہاٹ سپاٹ'],
+    'location': ['gps', 'location on', 'location off', 'لوکیشن'],
+    'dnd': ['do not disturb', 'dnd'],
+    'display': ['brightness', 'display settings', 'روشنی'],
+    'sound': ['sound settings'],
+  };
+
+  String? _matchPanel(String lower) {
+    for (final entry in _panelKeywords.entries) {
+      for (final keyword in entry.value) {
+        if (lower.contains(keyword)) return entry.key;
+      }
+    }
+    return null;
+  }
+
+  bool _isSettingsPanel(String lower) => _matchPanel(lower) != null;
+
+  Future<ActionResult> _settingsPanel(String text, String lower) async {
+    final type = _matchPanel(lower)!;
+    final names = {
+      'wifi': 'Wi-Fi',
+      'bluetooth': 'Bluetooth',
+      'data': 'Mobile data',
+      'airplane': 'Airplane mode',
+      'hotspot': 'Hotspot',
+      'location': 'Location',
+      'dnd': 'Do Not Disturb',
+      'display': 'Display',
+      'sound': 'Sound',
+    };
+    final name = names[type] ?? 'Settings';
+    return ActionResult(
+      localizedReply(
+        text,
+        english:
+            '$callName, Android does not let me flip $name myself, so I am opening its panel — tap on or off there.',
+        romanUrdu:
+            '$callName, Android mujhe $name khud on/off nahi karne deta, is liye panel khol raha hun — wahan se on ya off kar lo.',
+        urduScript: '',
+      ),
+      deferred: () => PhoneChannel.settingsPanel(type),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Live weather
+  // ------------------------------------------------------------------
+
+  bool _isWeather(String lower) =>
+      lower.contains('weather') ||
+      lower.contains('mausam') ||
+      lower.contains('موسم');
+
+  Future<ActionResult> _weather(String text, String lower) async {
+    var city = 'Dera Ghazi Khan';
+    final inMatch = RegExp(r'weather in ([a-z ]+)').firstMatch(lower);
+    final kaMatch = RegExp(r'^([a-z ]+?) (ka|ki) (mausam|weather)')
+        .firstMatch(lower);
+    if (inMatch != null) {
+      city = inMatch.group(1)!.trim();
+    } else if (kaMatch != null && kaMatch.group(1)!.trim().isNotEmpty) {
+      city = kaMatch.group(1)!.trim();
+    }
+    final urdu = detectLanguage(text) == JarvisLanguage.urdu;
+    final reply = await WeatherService.currentWeather(
+      city,
+      urdu: urdu,
+      callName: callName,
+    );
+    if (reply != null) return ActionResult(reply);
+    return ActionResult(
+      localizedReply(
+        text,
+        english:
+            "$callName, I couldn't fetch live weather right now. Check the internet and try again.",
+        romanUrdu:
+            '$callName, abhi live mausam nahi mil saka. Internet check karke dobara bolo.',
+        urduScript: '',
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // SMS composer
+  // ------------------------------------------------------------------
+
+  bool _isSms(String lower) =>
+      lower.contains('sms') || lower.contains('ایس ایم ایس');
+
+  Future<ActionResult> _sms(String text, String lower) async {
+    final parsed = _parseRecipient(text);
+    final digits = parsed.name.replaceAll(RegExp(r'\D'), '');
+    if (digits.length >= 7) {
+      return ActionResult(
+        localizedReply(
+          text,
+          english: 'Opening SMS to $digits, $callName.',
+          romanUrdu: '$callName, $digits ke liye SMS khol raha hun.',
+          urduScript: '',
+        ),
+        deferred: () => PhoneChannel.sendSms(digits, parsed.message ?? ''),
+      );
+    }
+    if (parsed.name.isEmpty) {
+      return ActionResult(
+        localizedReply(
+          text,
+          english: 'Who shall I SMS, $callName?',
+          romanUrdu: '$callName, kis ko SMS karun?',
+          urduScript: '',
+        ),
+      );
+    }
+    if (!await _ensureContactsPermission()) {
+      return ActionResult(_contactsPermissionReply(text));
+    }
+    final contact = await _findContact(parsed.name);
+    if (contact == null) {
+      return ActionResult(
+        localizedReply(
+          text,
+          english: "I couldn't find ${parsed.name} in your contacts, $callName.",
+          romanUrdu: '$callName, ${parsed.name} contacts me nahi mila.',
+          urduScript: '',
+        ),
+      );
+    }
+    return ActionResult(
+      localizedReply(
+        text,
+        english: 'Opening SMS to ${contact.name}, $callName.',
+        romanUrdu: '$callName, ${contact.name} ke liye SMS khol raha hun.',
+        urduScript: '',
+      ),
+      deferred: () =>
+          PhoneChannel.sendSms(contact.number, parsed.message ?? ''),
+    );
+  }
+
 }
