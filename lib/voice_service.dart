@@ -1,0 +1,310 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+
+import 'edge_tts.dart';
+import 'language.dart';
+
+/// Voice in (speech-to-text) and voice out (text-to-speech).
+///
+/// Speech out uses the Edge neural voices first — human-like Urdu
+/// and English at natural 1x speed — and falls back to the
+/// on-device voice on any failure, so Jarvis always answers aloud.
+class VoiceService {
+  final SpeechToText _stt = SpeechToText();
+  final FlutterTts _deviceTts = FlutterTts();
+  final AudioPlayer _player = AudioPlayer();
+
+  bool _sttReady = false;
+  String? _sttLocaleId;
+
+  // Active listening session callbacks.
+  void Function(String partial)? _onPartial;
+  void Function(String finalText)? _onFinal;
+  void Function()? _onListenError;
+  bool _sessionActive = false;
+  bool _finalDelivered = false;
+  String _lastPartial = '';
+
+  bool _speaking = false;
+  Completer<void>? _speakCompleter;
+
+  bool get isListening => _stt.isListening;
+  bool get isSpeaking => _speaking;
+
+  // ------------------------------------------------------------------
+  // Speech in
+  // ------------------------------------------------------------------
+
+  Future<bool> _initStt() async {
+    if (_sttReady) return true;
+    try {
+      _sttReady = await _stt.initialize(
+        onError: (_) => _handleListenError(),
+        onStatus: (status) {
+          // Session ended without a final result: deliver whatever
+          // partial text we have (may be empty) exactly once.
+          if ((status == 'done' || status == 'notListening') &&
+              _sessionActive &&
+              !_finalDelivered) {
+            _deliverFinal(_lastPartial);
+          }
+        },
+      );
+    } catch (_) {
+      _sttReady = false;
+    }
+    if (_sttReady) {
+      _sttLocaleId = await _pickSttLocale();
+    }
+    return _sttReady;
+  }
+
+  /// Prefer Urdu (ur-PK) so Roman Urdu speech is understood; fall
+  /// back to English, then the device default.
+  Future<String?> _pickSttLocale() async {
+    try {
+      final locales = await _stt.locales();
+      String? english;
+      for (final locale in locales) {
+        final id = locale.localeId.replaceAll('_', '-').toLowerCase();
+        if (id == 'ur-pk') return locale.localeId;
+        if (id.startsWith('ur')) return locale.localeId;
+        if (id == 'en-us') english = locale.localeId;
+        english ??= id.startsWith('en') ? locale.localeId : null;
+      }
+      return english;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Start listening. Returns false (and calls [onError]) if the
+  /// microphone permission is denied or recognition is unavailable.
+  Future<bool> startListening({
+    required void Function(String partial) onPartial,
+    required void Function(String finalText) onFinal,
+    required void Function() onError,
+  }) async {
+    try {
+      var status = await Permission.microphone.status;
+      if (!status.isGranted) {
+        status = await Permission.microphone.request();
+      }
+      if (!status.isGranted) {
+        onError();
+        return false;
+      }
+    } catch (_) {
+      onError();
+      return false;
+    }
+
+    if (!await _initStt()) {
+      onError();
+      return false;
+    }
+
+    _onPartial = onPartial;
+    _onFinal = onFinal;
+    _onListenError = onError;
+    _sessionActive = true;
+    _finalDelivered = false;
+    _lastPartial = '';
+
+    try {
+      await _stt.listen(
+        onResult: (result) {
+          if (result.finalResult) {
+            _deliverFinal(result.recognizedWords.trim());
+          } else {
+            _lastPartial = result.recognizedWords;
+            _onPartial?.call(result.recognizedWords);
+          }
+        },
+        listenOptions: SpeechListenOptions(
+          localeId: _sttLocaleId,
+          partialResults: true,
+          cancelOnError: true,
+          listenFor: const Duration(seconds: 30),
+          pauseFor: const Duration(seconds: 3),
+        ),
+      );
+      return true;
+    } catch (_) {
+      _sessionActive = false;
+      onError();
+      return false;
+    }
+  }
+
+  /// Stop listening; the recognizer delivers its final result.
+  Future<void> stopListening() async {
+    try {
+      await _stt.stop();
+    } catch (_) {
+      // Nothing to stop.
+    }
+    // Safety net: if no final result arrives shortly, deliver the
+    // last partial so the UI never hangs in LISTENING.
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (_sessionActive && !_finalDelivered) {
+        _deliverFinal(_lastPartial.trim());
+      }
+    });
+  }
+
+  void _deliverFinal(String text) {
+    if (!_sessionActive || _finalDelivered) return;
+    _finalDelivered = true;
+    _sessionActive = false;
+    _onFinal?.call(text);
+  }
+
+  void _handleListenError() {
+    if (!_sessionActive || _finalDelivered) return;
+    // If we already heard something usable, treat it as the result
+    // instead of failing the whole turn.
+    if (_lastPartial.trim().isNotEmpty) {
+      _deliverFinal(_lastPartial.trim());
+      return;
+    }
+    _finalDelivered = true;
+    _sessionActive = false;
+    _onListenError?.call();
+  }
+
+  // ------------------------------------------------------------------
+  // Speech out
+  // ------------------------------------------------------------------
+
+  /// Speak [text] aloud. [hint] is the language the user used, so a
+  /// Roman Urdu reply keeps the Urdu voice. Completes when speech
+  /// finishes or [stopSpeaking] is called.
+  Future<void> speak(String text, {JarvisLanguage? hint}) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    await stopSpeaking();
+
+    final language = _pickLanguage(trimmed, hint);
+    final voice = language == JarvisLanguage.urdu
+        ? EdgeTts.urduVoice
+        : EdgeTts.englishVoice;
+    final langCode = language == JarvisLanguage.urdu ? 'ur-PK' : 'en-GB';
+
+    _speaking = true;
+    final completer = Completer<void>();
+    _speakCompleter = completer;
+    try {
+      final bytes = await EdgeTts.synthesize(
+        trimmed,
+        voice: voice,
+        lang: langCode,
+      );
+      if (!_speaking) return; // Stopped while synthesizing.
+      if (bytes != null && bytes.isNotEmpty) {
+        await _playMp3(bytes, trimmed, completer);
+        return;
+      }
+      await _speakWithDeviceVoice(trimmed, langCode, completer);
+    } catch (_) {
+      // Edge path failed mid-way; still answer with the device voice.
+      if (_speaking) {
+        try {
+          await _speakWithDeviceVoice(trimmed, langCode, completer);
+        } catch (_) {
+          // Give up quietly; the reply is already on screen.
+        }
+      }
+    } finally {
+      _speaking = false;
+      if (!completer.isCompleted) completer.complete();
+    }
+  }
+
+  JarvisLanguage _pickLanguage(String text, JarvisLanguage? hint) {
+    if (containsUrduScript(text)) return JarvisLanguage.urdu;
+    if (detectLanguage(text) == JarvisLanguage.urdu) {
+      return JarvisLanguage.urdu;
+    }
+    // Short replies to an Urdu request stay in the Urdu voice even
+    // when the wording itself carries no Roman Urdu markers.
+    if (hint == JarvisLanguage.urdu &&
+        text.split(RegExp(r'\s+')).length <= 14) {
+      return JarvisLanguage.urdu;
+    }
+    return JarvisLanguage.english;
+  }
+
+  Future<void> _playMp3(
+    List<int> bytes,
+    String text,
+    Completer<void> completer,
+  ) async {
+    final file = File('${Directory.systemTemp.path}/jarvis_voice.mp3');
+    await file.writeAsBytes(bytes, flush: true);
+    await _player.setFilePath(file.path);
+    final finished = _player.processingStateStream.firstWhere(
+      (state) => state == ProcessingState.completed,
+    );
+    await _player.play();
+    // Safety timeout so the orb can never stick on SPEAKING.
+    final estimateSeconds = (text.length / 11).clamp(4, 90).toDouble();
+    await Future.any([
+      finished,
+      completer.future,
+      Future.delayed(Duration(seconds: estimateSeconds.ceil())),
+    ]);
+  }
+
+  Future<void> _speakWithDeviceVoice(
+    String text,
+    String langCode,
+    Completer<void> completer,
+  ) async {
+    // Natural 1x speed: flutter_tts 0.5 is roughly normal on Android.
+    await _deviceTts.setSpeechRate(0.5);
+    await _deviceTts.setPitch(1.0);
+    final set = await _deviceTts.setLanguage(langCode);
+    if (set != 1 && langCode != 'en-GB') {
+      // Urdu voice pack missing on this device; English is the
+      // last resort so the user still hears a reply.
+      await _deviceTts.setLanguage('en-GB');
+    }
+    await _deviceTts.awaitSpeakCompletion(true);
+    await Future.any([_deviceTts.speak(text), completer.future]);
+  }
+
+  Future<void> stopSpeaking() async {
+    if (!_speaking) return;
+    _speaking = false;
+    final completer = _speakCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+    try {
+      await _player.stop();
+    } catch (_) {
+      // Player was not running.
+    }
+    try {
+      await _deviceTts.stop();
+    } catch (_) {
+      // Device voice was not running.
+    }
+  }
+
+  Future<void> dispose() async {
+    await stopSpeaking();
+    try {
+      await _stt.cancel();
+    } catch (_) {
+      // Nothing to cancel.
+    }
+    await _player.dispose();
+  }
+}
