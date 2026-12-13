@@ -68,6 +68,9 @@ String formatTime12(int hour, int minute) {
 /// Local phone actions, parsed before the AI brain so commands work
 /// instantly and offline. Understands English, Roman Urdu and Urdu.
 class JarvisActions {
+  /// What Jarvis calls the user (Settings, default Shahzada).
+  String callName = 'Shahzada';
+
   bool _flashlightOn = false;
 
   static const Map<String, String> _appPackages = {
@@ -135,8 +138,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: "I couldn't reach the flashlight, Sir.",
-          romanUrdu: 'Sir, flashlight tak pohanch nahi saka.',
+          english: "I couldn't reach the flashlight, $callName.",
+          romanUrdu: '$callName, flashlight tak pohanch nahi saka.',
           urduScript: 'سر، ٹارچ تک پہنچ نہیں سکا۔',
         ),
       );
@@ -144,10 +147,10 @@ class JarvisActions {
     return ActionResult(
       localizedReply(
         text,
-        english: target ? 'Flashlight on, Sir.' : 'Flashlight off, Sir.',
+        english: target ? 'Flashlight on, $callName.' : 'Flashlight off, $callName.',
         romanUrdu: target
-            ? 'Flashlight on kar di, Sir.'
-            : 'Flashlight band kar di, Sir.',
+            ? 'Flashlight on kar di, $callName.'
+            : 'Flashlight band kar di, $callName.',
         urduScript: target ? 'ٹارچ آن کر دی، سر۔' : 'ٹارچ بند کر دی، سر۔',
       ),
     );
@@ -166,8 +169,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: 'What time shall I set the alarm for, Sir?',
-          romanUrdu: 'Sir, alarm kis time ka lagaun?',
+          english: 'What time shall I set the alarm for, $callName?',
+          romanUrdu: '$callName, alarm kis time ka lagaun?',
           urduScript: 'سر، الارم کس وقت کا لگاؤں؟',
         ),
       );
@@ -182,8 +185,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: "I couldn't set the alarm, Sir.",
-          romanUrdu: 'Sir, alarm nahi lag saka.',
+          english: "I couldn't set the alarm, $callName.",
+          romanUrdu: '$callName, alarm nahi lag saka.',
           urduScript: 'سر، الارم نہیں لگ سکا۔',
         ),
       );
@@ -191,8 +194,8 @@ class JarvisActions {
     return ActionResult(
       localizedReply(
         text,
-        english: 'Alarm set for $label, Sir.',
-        romanUrdu: 'Sir, $label ka alarm laga diya hai.',
+        english: 'Alarm set for $label, $callName.',
+        romanUrdu: '$callName, $label ka alarm laga diya hai.',
         urduScript: 'سر، $label کا الارم لگا دیا ہے۔',
       ),
     );
@@ -245,11 +248,11 @@ class JarvisActions {
         localizedReply(
           text,
           english: ok
-              ? 'Opening the camera, Sir.'
-              : "I couldn't open the camera, Sir.",
+              ? 'Opening the camera, $callName.'
+              : "I couldn't open the camera, $callName.",
           romanUrdu: ok
-              ? 'Camera khol raha hun, Sir.'
-              : 'Sir, camera nahi khul saka.',
+              ? 'Camera khol raha hun, $callName.'
+              : '$callName, camera nahi khul saka.',
           urduScript: ok
               ? 'کیمرہ کھول رہا ہوں، سر۔'
               : 'سر، کیمرہ نہیں کھل سکا۔',
@@ -264,8 +267,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: "$displayName doesn't seem to be installed, Sir.",
-          romanUrdu: 'Sir, $displayName installed nahi lagta.',
+          english: "$displayName doesn't seem to be installed, $callName.",
+          romanUrdu: '$callName, $displayName installed nahi lagta.',
           urduScript: 'سر، $displayName انسٹال نہیں لگتا۔',
         ),
       );
@@ -273,8 +276,8 @@ class JarvisActions {
     return ActionResult(
       localizedReply(
         text,
-        english: 'Opening $displayName, Sir.',
-        romanUrdu: '$displayName khol raha hun, Sir.',
+        english: 'Opening $displayName, $callName.',
+        romanUrdu: '$displayName khol raha hun, $callName.',
         urduScript: '$displayName کھول رہا ہوں، سر۔',
       ),
       deferred: () => PhoneChannel.openApp(packageName),
@@ -317,8 +320,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: 'Who shall I message on WhatsApp, Sir?',
-          romanUrdu: 'Sir, WhatsApp par kis ko message karun?',
+          english: 'Who shall I message on WhatsApp, $callName?',
+          romanUrdu: '$callName, WhatsApp par kis ko message karun?',
           urduScript: 'سر، واٹس ایپ پر کس کو میسج کروں؟',
         ),
       );
@@ -331,8 +334,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: "I couldn't find ${parsed.name} in your contacts, Sir.",
-          romanUrdu: 'Sir, ${parsed.name} contacts me nahi mila.',
+          english: "I couldn't find ${parsed.name} in your contacts, $callName.",
+          romanUrdu: '$callName, ${parsed.name} contacts me nahi mila.',
           urduScript: 'سر، ${parsed.name} کانٹیکٹس میں نہیں ملا۔',
         ),
       );
@@ -346,16 +349,16 @@ class JarvisActions {
         ? localizedReply(
             text,
             english:
-                'Opening WhatsApp with your message to ${contact.name} ready, Sir.',
+                'Opening WhatsApp with your message to ${contact.name} ready, $callName.',
             romanUrdu:
-                'Sir, ${contact.name} ke liye message tayyar karke WhatsApp khol raha hun.',
+                '$callName, ${contact.name} ke liye message tayyar karke WhatsApp khol raha hun.',
             urduScript:
                 'سر، ${contact.name} کے لیے میسج تیار کر کے واٹس ایپ کھول رہا ہوں۔',
           )
         : localizedReply(
             text,
-            english: 'Opening your WhatsApp chat with ${contact.name}, Sir.',
-            romanUrdu: 'Sir, ${contact.name} ki WhatsApp chat khol raha hun.',
+            english: 'Opening your WhatsApp chat with ${contact.name}, $callName.',
+            romanUrdu: '$callName, ${contact.name} ki WhatsApp chat khol raha hun.',
             urduScript: 'سر، ${contact.name} کی واٹس ایپ چیٹ کھول رہا ہوں۔',
           );
     return ActionResult(reply, deferred: () => _launch(uri));
@@ -384,8 +387,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: 'Calling $digits, Sir.',
-          romanUrdu: 'Sir, $digits par call kar raha hun.',
+          english: 'Calling $digits, $callName.',
+          romanUrdu: '$callName, $digits par call kar raha hun.',
           urduScript: 'سر، $digits پر کال کر رہا ہوں۔',
         ),
         deferred: () => _placeCall(digits),
@@ -395,8 +398,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: 'Who shall I call, Sir?',
-          romanUrdu: 'Sir, kis ko call karun?',
+          english: 'Who shall I call, $callName?',
+          romanUrdu: '$callName, kis ko call karun?',
           urduScript: 'سر، کس کو کال کروں؟',
         ),
       );
@@ -409,8 +412,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: "I couldn't find ${parsed.name} in your contacts, Sir.",
-          romanUrdu: 'Sir, ${parsed.name} contacts me nahi mila.',
+          english: "I couldn't find ${parsed.name} in your contacts, $callName.",
+          romanUrdu: '$callName, ${parsed.name} contacts me nahi mila.',
           urduScript: 'سر، ${parsed.name} کانٹیکٹس میں نہیں ملا۔',
         ),
       );
@@ -419,8 +422,8 @@ class JarvisActions {
     return ActionResult(
       localizedReply(
         text,
-        english: 'Calling ${contact.name}, Sir.',
-        romanUrdu: 'Sir, ${contact.name} ko call kar raha hun.',
+        english: 'Calling ${contact.name}, $callName.',
+        romanUrdu: '$callName, ${contact.name} ko call kar raha hun.',
         urduScript: 'سر، ${contact.name} کو کال کر رہا ہوں۔',
       ),
       deferred: () => _placeCall(number),
@@ -468,8 +471,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: 'Where shall I navigate to, Sir?',
-          romanUrdu: 'Sir, kahan ka rasta dikhaun?',
+          english: 'Where shall I navigate to, $callName?',
+          romanUrdu: '$callName, kahan ka rasta dikhaun?',
           urduScript: 'سر، کہاں کا راستہ دکھاؤں؟',
         ),
       );
@@ -478,8 +481,8 @@ class JarvisActions {
     return ActionResult(
       localizedReply(
         text,
-        english: 'Showing directions to $place, Sir.',
-        romanUrdu: 'Sir, $place ka rasta dikha raha hun.',
+        english: 'Showing directions to $place, $callName.',
+        romanUrdu: '$callName, $place ka rasta dikha raha hun.',
         urduScript: 'سر، $place کا راستہ دکھا رہا ہوں۔',
       ),
       deferred: () => _launch(uri),
@@ -542,8 +545,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: 'Today is $dateLabel, Sir.',
-          romanUrdu: 'Sir, aaj $dateLabel hai.',
+          english: 'Today is $dateLabel, $callName.',
+          romanUrdu: '$callName, aaj $dateLabel hai.',
           urduScript: 'سر، آج $dateLabel ہے۔',
         ),
       );
@@ -552,8 +555,8 @@ class JarvisActions {
       return ActionResult(
         localizedReply(
           text,
-          english: "It's $timeLabel on $dateLabel, Sir.",
-          romanUrdu: 'Sir, abhi $timeLabel hain, $dateLabel.',
+          english: "It's $timeLabel on $dateLabel, $callName.",
+          romanUrdu: '$callName, abhi $timeLabel hain, $dateLabel.',
           urduScript: 'سر، ابھی $timeLabel ہیں، $dateLabel۔',
         ),
       );
@@ -561,8 +564,8 @@ class JarvisActions {
     return ActionResult(
       localizedReply(
         text,
-        english: "It's $timeLabel, Sir.",
-        romanUrdu: 'Sir, abhi $timeLabel hain.',
+        english: "It's $timeLabel, $callName.",
+        romanUrdu: '$callName, abhi $timeLabel hain.',
         urduScript: 'سر، ابھی $timeLabel ہیں۔',
       ),
     );
@@ -656,8 +659,8 @@ class JarvisActions {
 
   String _contactsPermissionReply(String text) => localizedReply(
     text,
-    english: 'I need contacts permission for that, Sir. Please allow it and ask again.',
-    romanUrdu: 'Sir, is ke liye contacts ki permission chahiye. Allow karke phir kahen.',
+    english: 'I need contacts permission for that, $callName. Please allow it and ask again.',
+    romanUrdu: '$callName, is ke liye contacts ki permission chahiye. Allow karke phir kahen.',
     urduScript: 'سر، اس کے لیے کانٹیکٹس کی اجازت چاہیے۔ اجازت دے کر پھر کہیں۔',
   );
 

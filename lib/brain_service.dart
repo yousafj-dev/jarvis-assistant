@@ -9,9 +9,12 @@ import 'language.dart';
 class BrainService {
   static final Uri _endpoint = Uri.parse('https://text.pollinations.ai/openai');
 
-  static const String _systemPrompt =
+  /// What Jarvis calls the user (Settings, default name).
+  String callName = 'Shahzada';
+
+  String get _systemPrompt =>
       'You are JARVIS, a polite, witty British-butler AI assistant, '
-      'like Iron Man\'s Jarvis. Address the user as "Sir". '
+      'like Iron Man\'s Jarvis. Address the user as "$callName", never "Sir". '
       'Be concise: 1-2 short sentences unless asked for more detail. '
       'ALWAYS reply in the same language the user used: Urdu script '
       'if they used Urdu script, Roman Urdu if they used Roman Urdu, '
@@ -22,11 +25,11 @@ class BrainService {
       'Never mention that you are an AI model, and never mention '
       'Pollinations or any provider. You are simply Jarvis.';
 
-  static const String _fallbackReply =
-      "I'm having trouble reaching my systems, Sir. Please try again.";
+  String get _fallbackReply =>
+      "I'm having trouble reaching my systems, $callName. Please try again.";
 
-  static const String _fallbackReplyUrdu =
-      'Sir, mere system tak rasai nahi ho rahi. Dobara koshish karo.';
+  String get _fallbackReplyUrdu =>
+      '$callName, mere system tak rasai nahi ho rahi. Dobara koshish karo.';
 
   String _fallback(JarvisLanguage? hint) =>
       hint == JarvisLanguage.urdu ? _fallbackReplyUrdu : _fallbackReply;

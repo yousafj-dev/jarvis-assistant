@@ -59,11 +59,13 @@ class _HomeScreenState extends State<HomeScreen> {
   JarvisLanguage _lastLanguage = JarvisLanguage.urdu;
   String _cardLabel = 'JARVIS';
   String _cardText =
-      'At your service, Sir. Tap the microphone and tell me what you need.';
+      'At your service, Shahzada. Tap the microphone and tell me what you need.';
 
   final List<ChatEntry> _history = [];
   String _langPref = 'auto'; // auto | urdu | english
   bool _femaleVoice = false;
+  String _callName = 'Shahzada';
+  final TextEditingController _nameController = TextEditingController();
 
   String get _greeting {
     final hour = DateTime.now().hour;
@@ -98,6 +100,12 @@ class _HomeScreenState extends State<HomeScreen> {
         _langPref = prefs.getString('langPref') ?? 'auto';
         _femaleVoice = prefs.getBool('femaleVoice') ?? false;
         _voice.femaleVoice = _femaleVoice;
+        _callName = prefs.getString('callName') ?? 'Shahzada';
+        _nameController.text = _callName;
+        _actions.callName = _callName;
+        _brain.callName = _callName;
+        _cardText =
+            'At your service, $_callName. Tap the microphone and tell me what you need.';
         if (savedHistory != null) {
           final list = jsonDecode(savedHistory) as List<dynamic>;
           _history
@@ -119,6 +127,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('langPref', _langPref);
       await prefs.setBool('femaleVoice', _femaleVoice);
+      await prefs.setString('callName', _callName);
     } catch (_) {
       // Non-fatal.
     }
@@ -147,6 +156,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _textController.dispose();
+    _nameController.dispose();
     unawaited(_voice.dispose());
     super.dispose();
   }
@@ -199,12 +209,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _apologize() async {
     if (_replyLanguage == JarvisLanguage.urdu) {
       await _reply(
-        'Sir, maaf karna, saaf sunai nahi diya. Dobara bolo.',
+        '$_callName, maaf karna, saaf sunai nahi diya. Dobara bolo.',
         hint: JarvisLanguage.urdu,
       );
     } else {
       await _reply(
-        "I'm sorry, Sir. I couldn't hear that clearly. Please try again.",
+        "I'm sorry, $_callName. I couldn't hear that clearly. Please try again.",
         hint: JarvisLanguage.english,
       );
     }
@@ -237,8 +247,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       await _reply(
         _replyLanguage == JarvisLanguage.urdu
-            ? 'Sir, mere system tak rasai nahi ho rahi. Dobara koshish karo.'
-            : "I'm having trouble reaching my systems, Sir. Please try again.",
+            ? '$_callName, mere system tak rasai nahi ho rahi. Dobara koshish karo.'
+            : "I'm having trouble reaching my systems, $_callName. Please try again.",
         hint: _replyLanguage,
       );
     }
@@ -351,9 +361,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               children: [
                 TextSpan(text: '$_greeting '),
-                const TextSpan(
-                  text: 'Sir.',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                TextSpan(
+                  text: '$_callName.',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -614,8 +624,8 @@ class _HomeScreenState extends State<HomeScreen> {
         'Voice calling',
         () => _hintAndListen(
           urdu
-              ? 'Sir, kis ko call karun? Naam bolo, jaise: Ahmed ko call karo.'
-              : 'Who shall I call, Sir? Say a name, like: Call Ahmed.',
+              ? '$_callName, kis ko call karun? Naam bolo, jaise: Ahmed ko call karo.'
+              : 'Who shall I call, $_callName? Say a name, like: Call Ahmed.',
         ),
       ),
       (
@@ -624,8 +634,8 @@ class _HomeScreenState extends State<HomeScreen> {
         'Smart reminders',
         () => _hintAndListen(
           urdu
-              ? 'Sir, kis time ka alarm lagaun? Bolo, jaise: subah 7 baje alarm lagao.'
-              : 'What time, Sir? Say it like: Set alarm 7 AM.',
+              ? '$_callName, kis time ka alarm lagaun? Bolo, jaise: subah 7 baje alarm lagao.'
+              : 'What time, $_callName? Say it like: Set alarm 7 AM.',
         ),
       ),
       (
@@ -640,8 +650,8 @@ class _HomeScreenState extends State<HomeScreen> {
         'Smart messaging',
         () => _hintAndListen(
           urdu
-              ? 'Sir, kis ko message bhejun? Bolo, jaise: Ahmed ko WhatsApp par hello bhejo.'
-              : 'Who shall I message, Sir? Say it like: WhatsApp Ahmed hello.',
+              ? '$_callName, kis ko message bhejun? Bolo, jaise: Ahmed ko WhatsApp par hello bhejo.'
+              : 'Who shall I message, $_callName? Say it like: WhatsApp Ahmed hello.',
         ),
       ),
     ];
@@ -911,11 +921,11 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         Expanded(
           child: _history.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
                     padding: EdgeInsets.all(28),
                     child: Text(
-                      'No conversation yet, Sir.\nTap the microphone and say something.',
+                      'No conversation yet, $_callName.\nTap the microphone and say something.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 14,
@@ -993,19 +1003,19 @@ class _HomeScreenState extends State<HomeScreen> {
         Icons.call,
         'Call a contact',
         '“Ahmed ko call karo”',
-        () => _hintAndListen('Sir, kis ko call karun? Naam bolo.'),
+        () => _hintAndListen('$_callName, kis ko call karun? Naam bolo.'),
       ),
       (
         Icons.chat_bubble,
         'WhatsApp message',
         '“Ahmed ko WhatsApp par hello bhejo”',
-        () => _hintAndListen('Sir, kis ko message bhejun? Naam aur message bolo.'),
+        () => _hintAndListen('$_callName, kis ko message bhejun? Naam aur message bolo.'),
       ),
       (
         Icons.alarm,
         'Set an alarm',
         '“Subah 7 baje alarm lagao”',
-        () => _hintAndListen('Sir, kis time ka alarm lagaun?'),
+        () => _hintAndListen('$_callName, kis time ka alarm lagaun?'),
       ),
       (
         Icons.flashlight_on,
@@ -1023,13 +1033,13 @@ class _HomeScreenState extends State<HomeScreen> {
         Icons.apps,
         'Open an app',
         '“WhatsApp kholo”',
-        () => _hintAndListen('Sir, konsi app kholun? Naam bolo.'),
+        () => _hintAndListen('$_callName, konsi app kholun? Naam bolo.'),
       ),
       (
         Icons.directions,
         'Directions',
         '“Lahore ka rasta batao”',
-        () => _hintAndListen('Sir, kahan ka rasta bataun? Jagah ka naam bolo.'),
+        () => _hintAndListen('$_callName, kahan ka rasta bataun? Jagah ka naam bolo.'),
       ),
       (
         Icons.schedule,
@@ -1048,10 +1058,10 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _tabHeader('Tools'),
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
           child: Text(
-            'Tap a tool, or just say the command, Sir.',
+            'Tap a tool, or just say the command, $_callName.',
             style: TextStyle(fontSize: 13, color: Color(0xFF8FD4F7)),
           ),
         ),
@@ -1193,9 +1203,110 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Column(
               children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: _glassDecoration(radius: 19),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'What should Jarvis call you?',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFFF0F9FF),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      const Text(
+                        'Jarvis will use this name instead of Sir.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF8FD4F7),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _nameController,
+                              style: const TextStyle(
+                                color: Color(0xFFF0F9FF),
+                                fontSize: 15,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Shahzada',
+                                hintStyle: TextStyle(
+                                  color: const Color(0xFFA5E3FF)
+                                      .withValues(alpha: 0.55),
+                                ),
+                                filled: true,
+                                fillColor: const Color(0xFF082F49)
+                                    .withValues(alpha: 0.55),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 15,
+                                  vertical: 12,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(
+                                    color: const Color(0xFF38BDF8)
+                                        .withValues(alpha: 0.5),
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(
+                                    color: const Color(0xFF38BDF8)
+                                        .withValues(alpha: 0.5),
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: const BorderSide(
+                                    color: Color(0xFF38BDF8),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          FilledButton(
+                            onPressed: () {
+                              final name = _nameController.text.trim();
+                              if (name.isEmpty) return;
+                              setState(() {
+                                _callName = name;
+                                _actions.callName = name;
+                                _brain.callName = name;
+                              });
+                              unawaited(_saveSettings());
+                              FocusScope.of(context).unfocus();
+                            },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF0284C7),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 14,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: const Text('Save'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
                 optionRow<String>(
                   'Reply language',
-                  'Auto matches the language you speak, Sir.',
+                  'Auto matches the language you speak, $_callName.',
                   const [
                     ('auto', 'Auto'),
                     ('urdu', 'Urdu'),
@@ -1226,7 +1337,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
                   decoration: _glassDecoration(radius: 19),
-                  child: const Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
@@ -1240,7 +1351,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       SizedBox(height: 6),
                       Text(
                         'Version 1.1.0\n\n'
-                        'Your voice assistant, Sir. The microphone only '
+                        'Your voice assistant, $_callName. The microphone only '
                         'listens when you tap it, contacts stay on this '
                         'phone, and nothing is stored anywhere else. '
                         'Spoken words are sent as text to the AI and '
