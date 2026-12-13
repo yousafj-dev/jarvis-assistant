@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'language.dart';
+
 /// The Jarvis brain: Pollinations' free OpenAI-compatible endpoint
 /// (no API key), with a short rolling conversation memory.
 class BrainService {
@@ -23,13 +25,23 @@ class BrainService {
   static const String _fallbackReply =
       "I'm having trouble reaching my systems, Sir. Please try again.";
 
+  static const String _fallbackReplyUrdu =
+      'Sir, mere system tak rasai nahi ho rahi. Dobara koshish karo.';
+
+  String _fallback(JarvisLanguage? hint) =>
+      hint == JarvisLanguage.urdu ? _fallbackReplyUrdu : _fallbackReply;
+
   /// Recent turns kept for context (~8 exchanges).
   final List<Map<String, String>> _history = [];
 
   /// Ask Jarvis. Always returns a speakable reply, even on failure.
-  Future<String> ask(String userText) async {
+  Future<String> ask(
+    String userText, {
+    JarvisLanguage? hint,
+    JarvisLanguage? replyLanguage,
+  }) async {
     final trimmed = userText.trim();
-    if (trimmed.isEmpty) return _fallbackReply;
+    if (trimmed.isEmpty) return _fallback(hint);
     try {
       final response = await http
           .post(
@@ -39,6 +51,13 @@ class BrainService {
               'model': 'openai',
               'messages': [
                 {'role': 'system', 'content': _systemPrompt},
+                if (replyLanguage != null)
+                  {
+                    'role': 'system',
+                    'content': replyLanguage == JarvisLanguage.urdu
+                        ? 'Reply in Roman Urdu.'
+                        : 'Reply in English.',
+                  },
                 ..._history,
                 {'role': 'user', 'content': trimmed},
               ],
@@ -46,9 +65,9 @@ class BrainService {
           )
           .timeout(const Duration(seconds: 20));
 
-      if (response.statusCode != 200) return _fallbackReply;
+      if (response.statusCode != 200) return _fallback(hint);
       final reply = _extractReply(response.body);
-      if (reply == null || reply.isEmpty) return _fallbackReply;
+      if (reply == null || reply.isEmpty) return _fallback(hint);
 
       _history.add({'role': 'user', 'content': trimmed});
       _history.add({'role': 'assistant', 'content': reply});
@@ -57,7 +76,7 @@ class BrainService {
       }
       return reply;
     } catch (_) {
-      return _fallbackReply;
+      return _fallback(hint);
     }
   }
 

@@ -14,14 +14,15 @@ extension JarvisStateLabel on JarvisState {
   };
 }
 
-/// The glowing arc-reactor orb from the approved design.
+/// The premium HUD arc-reactor orb: segmented outer ring, tick ring,
+/// rotating scanner arc, bright arc segments, dashed inner ring and
+/// a glowing core with J.A.R.V.I.S at the center.
 ///
-/// Concentric cyan rings, tick marks, two bright arc segments and a
-/// white-cyan core with an outer halo. Animation by state:
-/// idle = slow breathing, listening = faster pulse,
-/// thinking = rotating arc segments, speaking = strong core pulse.
+/// Animation by state: idle = slow breathing, listening = faster
+/// pulse, thinking = fast rotating scanner, speaking = strong
+/// core pulse.
 class ArcReactorOrb extends StatefulWidget {
-  const ArcReactorOrb({super.key, required this.state, this.size = 250});
+  const ArcReactorOrb({super.key, required this.state, this.size = 252});
 
   final JarvisState state;
   final double size;
@@ -114,7 +115,7 @@ class _OrbPainter extends CustomPainter {
   final double rotation; // radians
 
   static const _cyan = Color(0xFF38BDF8);
-  static const _lightCyan = Color(0xFFBAE6FD);
+  static const _lightCyan = Color(0xFF7DD3FC);
   static const _paleCyan = Color(0xFFE0F2FE);
   static const _deepCyan = Color(0xFF0369A1);
 
@@ -132,11 +133,14 @@ class _OrbPainter extends CustomPainter {
     final breathe = 1 + _amplitude * (pulse - 0.5) * 2;
 
     _paintHalo(canvas, center, maxR, breathe);
-    _paintOuterRing(canvas, center, maxR * 0.985);
+    _paintSegmentedRing(canvas, center, maxR * 0.96, rotation * 0.35);
+    _paintDashedRing(canvas, center, maxR * 0.885);
     _paintTicks(canvas, center, maxR);
-    _paintMidRing(canvas, center, maxR * 0.705 * breathe);
-    _paintArcSegments(canvas, center, maxR * 0.565);
-    _paintCore(canvas, center, maxR * 0.368 * breathe);
+    _paintScanner(canvas, center, maxR * 0.65, rotation);
+    _paintArcSegments(canvas, center, maxR * 0.525, rotation);
+    _paintDashedRing(canvas, center, maxR * 0.415, inner: true);
+    _paintCore(canvas, center, maxR * 0.365 * breathe);
+    _paintOrbitDots(canvas, center, maxR);
   }
 
   void _paintHalo(Canvas canvas, Offset center, double maxR, double breathe) {
@@ -145,7 +149,7 @@ class _OrbPainter extends CustomPainter {
     final paint = Paint()
       ..shader = RadialGradient(
         colors: [
-          _cyan.withValues(alpha: 0.35),
+          _cyan.withValues(alpha: 0.34),
           _cyan.withValues(alpha: 0.12),
           _cyan.withValues(alpha: 0),
         ],
@@ -154,72 +158,90 @@ class _OrbPainter extends CustomPainter {
     canvas.drawCircle(center, r, paint);
   }
 
-  void _glowRing(
+  /// Outer HUD ring made of bright segments with gaps, slowly turning.
+  void _paintSegmentedRing(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double startAngle,
+  ) {
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round
+      ..color = _lightCyan.withValues(alpha: 0.9);
+    // Segment lengths as fractions of the full circle.
+    const segments = [0.16, 0.09, 0.25, 0.08];
+    const gap = 0.105;
+    var angle = startAngle - math.pi / 2;
+    for (final fraction in segments) {
+      final sweep = fraction * 2 * math.pi;
+      canvas.drawArc(rect, angle, sweep, false, paint);
+      angle += sweep + gap * 2 * math.pi;
+    }
+  }
+
+  void _paintDashedRing(
     Canvas canvas,
     Offset center,
     double radius, {
-    required Color color,
-    required double strokeWidth,
-    required double glowAlpha,
+    bool inner = false,
   }) {
-    // Wide soft under-stroke for the glow, then the crisp ring.
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth * 5
-        ..color = color.withValues(alpha: glowAlpha)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
-    );
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..color = color,
-    );
-  }
-
-  void _paintOuterRing(Canvas canvas, Offset center, double radius) {
-    _glowRing(
-      canvas,
-      center,
-      radius,
-      color: const Color(0xFF7DD3FC).withValues(alpha: 0.75),
-      strokeWidth: 2,
-      glowAlpha: 0.20,
-    );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = _lightCyan.withValues(alpha: inner ? 0.55 : 0.32);
+    final dashCount = inner ? 36 : 64;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    for (var i = 0; i < dashCount; i++) {
+      final start = i * 2 * math.pi / dashCount;
+      canvas.drawArc(rect, start, 0.035, false, paint);
+    }
   }
 
   void _paintTicks(Canvas canvas, Offset center, double maxR) {
     final paint = Paint()
-      ..color = _lightCyan.withValues(alpha: 0.9)
-      ..strokeWidth = 2.4
+      ..color = _paleCyan.withValues(alpha: 0.92)
+      ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round;
-    const tickCount = 30;
-    final inner = maxR * 0.80;
-    final outer = maxR * 0.885;
+    const tickCount = 48;
     for (var i = 0; i < tickCount; i++) {
       final angle = rotation * 0.15 + i * 2 * math.pi / tickCount;
       final dir = Offset(math.cos(angle), math.sin(angle));
+      final inner = maxR * 0.715;
+      final outer = maxR * (i % 4 == 0 ? 0.82 : 0.775);
       canvas.drawLine(center + dir * inner, center + dir * outer, paint);
     }
   }
 
-  void _paintMidRing(Canvas canvas, Offset center, double radius) {
-    _glowRing(
-      canvas,
-      center,
-      radius,
-      color: _cyan.withValues(alpha: 0.9),
-      strokeWidth: 3,
-      glowAlpha: 0.30,
+  /// The scanner ring: one long arc with a gap, rotating.
+  void _paintScanner(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double startAngle,
+  ) {
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    canvas.drawArc(
+      rect,
+      startAngle,
+      math.pi * 1.72,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round
+        ..color = _cyan,
     );
   }
 
-  void _paintArcSegments(Canvas canvas, Offset center, double radius) {
+  void _paintArcSegments(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double startAngle,
+  ) {
     final rect = Rect.fromCircle(center: center, radius: radius);
     final paint = Paint()
       ..style = PaintingStyle.stroke
@@ -228,13 +250,13 @@ class _OrbPainter extends CustomPainter {
       ..color = _paleCyan.withValues(alpha: 0.95);
     final glowPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = radius * 0.30
+      ..strokeWidth = radius * 0.32
       ..strokeCap = StrokeCap.butt
       ..color = _cyan.withValues(alpha: 0.35)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
     // Two bright segments opposite each other, as in the design.
     for (final offset in [0.0, math.pi]) {
-      final start = rotation + offset + 0.35;
+      final start = startAngle + offset + 0.35;
       const sweep = 0.96; // ~55 degrees
       canvas.drawArc(rect, start, sweep, false, glowPaint);
       canvas.drawArc(rect, start, sweep, false, paint);
@@ -257,17 +279,49 @@ class _OrbPainter extends CustomPainter {
           stops: const [0, 0.5, 1],
         ).createShader(bloomRect),
     );
-    // Bright white-cyan core.
+    // Glowing core disc.
     final rect = Rect.fromCircle(center: center, radius: radius);
     canvas.drawCircle(
       center,
       radius,
       Paint()
-        ..shader = const RadialGradient(
-          colors: [Colors.white, _lightCyan, _cyan, _deepCyan],
-          stops: [0, 0.34, 0.68, 1],
+        ..shader = RadialGradient(
+          colors: [
+            _paleCyan.withValues(alpha: 0.95),
+            _cyan.withValues(alpha: 0.55),
+            _deepCyan.withValues(alpha: 0.15),
+          ],
+          stops: const [0, 0.45, 1],
         ).createShader(rect),
     );
+    // J.A.R.V.I.S at the center, as in the reference design.
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: 'J.A.R.V.I.S',
+        style: TextStyle(
+          fontSize: radius * 0.30,
+          fontWeight: FontWeight.w800,
+          letterSpacing: radius * 0.07,
+          color: const Color(0xFFF0F9FF),
+          shadows: [
+            Shadow(color: _cyan.withValues(alpha: 0.9), blurRadius: 10),
+          ],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    textPainter.paint(
+      canvas,
+      center - Offset(textPainter.width / 2, textPainter.height / 2),
+    );
+  }
+
+  void _paintOrbitDots(Canvas canvas, Offset center, double maxR) {
+    final paint = Paint()..color = _paleCyan;
+    for (final angle in [-math.pi / 2, math.pi * 0.78, math.pi * 0.22]) {
+      final pos = center + Offset(math.cos(angle), math.sin(angle)) * maxR;
+      canvas.drawCircle(pos, maxR * 0.014, paint);
+    }
   }
 
   @override
@@ -292,7 +346,7 @@ class _VoiceWaveformState extends State<VoiceWaveform>
   late final AnimationController _controller;
 
   static const _barCount = 13;
-  static const _maxHeight = 30.0;
+  static const _maxHeight = 26.0;
 
   @override
   void initState() {
@@ -325,7 +379,7 @@ class _VoiceWaveformState extends State<VoiceWaveform>
     return SizedBox(
       height: _maxHeight,
       child: AnimatedOpacity(
-        opacity: widget.active ? 1 : 0,
+        opacity: widget.active ? 1 : 0.55,
         duration: const Duration(milliseconds: 250),
         child: AnimatedBuilder(
           animation: _controller,
@@ -345,7 +399,7 @@ class _VoiceWaveformState extends State<VoiceWaveform>
                       gradient: const LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [Color(0xFFBAE6FD), Color(0xFF0284C7)],
+                        colors: [Color(0xFFE0F2FE), Color(0xFF0284C7)],
                       ),
                       boxShadow: [
                         BoxShadow(

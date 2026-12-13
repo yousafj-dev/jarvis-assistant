@@ -15,6 +15,9 @@ import 'language.dart';
 /// and English at natural 1x speed — and falls back to the
 /// on-device voice on any failure, so Jarvis always answers aloud.
 class VoiceService {
+  /// Settings choice: female neural voice instead of male.
+  bool femaleVoice = false;
+
   // Created lazily on first use (inside try/catch-guarded methods),
   // so constructing VoiceService can never break the first frame.
   late final SpeechToText _stt = SpeechToText();
@@ -23,6 +26,11 @@ class VoiceService {
 
   bool _sttReady = false;
   String? _sttLocaleId;
+  String? _sttFallbackLocaleId;
+  bool _usingUrduLocale = true;
+  bool _retriedLocale = false;
+  bool _retryPending = false;
+  DateTime? _listenStartedAt;
 
   // Active listening session callbacks.
   void Function(String partial)? _onPartial;
@@ -67,7 +75,14 @@ class VoiceService {
           // partial text we have (may be empty) exactly once.
           if ((status == 'done' || status == 'notListening') &&
               _sessionActive &&
-              !_finalDelivered) {
+              !_finalDelivered &&
+              !_retryPending) {
+            final started = _listenStartedAt;
+            if (started != null &&
+                DateTime.now().difference(started) <
+                    const Duration(milliseconds: 600)) {
+              return; // Late status from the previous attempt.
+            }
             _deliverFinal(_lastPartial);
           }
         },
@@ -76,27 +91,31 @@ class VoiceService {
       _sttReady = false;
     }
     if (_sttReady) {
-      _sttLocaleId = await _pickSttLocale();
+      await _pickSttLocales();
     }
     return _sttReady;
   }
 
-  /// Prefer Urdu (ur-PK) so Roman Urdu speech is understood; fall
-  /// back to English, then the device default.
-  Future<String?> _pickSttLocale() async {
+  /// Urdu first: the user speaks Urdu, so recognition must try
+  /// ur-PK even when the phone does not list it (server recognition
+  /// often accepts it). English stays as the one-time retry.
+  Future<void> _pickSttLocales() async {
+    _sttLocaleId = 'ur-PK';
+    _sttFallbackLocaleId = null;
     try {
       final locales = await _stt.locales();
       String? english;
       for (final locale in locales) {
         final id = locale.localeId.replaceAll('_', '-').toLowerCase();
-        if (id == 'ur-pk') return locale.localeId;
-        if (id.startsWith('ur')) return locale.localeId;
+        if (id == 'ur-pk' || id.startsWith('ur')) {
+          _sttLocaleId = locale.localeId;
+        }
         if (id == 'en-us') english = locale.localeId;
         english ??= id.startsWith('en') ? locale.localeId : null;
       }
-      return english;
+      _sttFallbackLocaleId = english;
     } catch (_) {
-      return null;
+      // Keep the ur-PK attempt with device-default fallback.
     }
   }
 
@@ -132,31 +151,65 @@ class VoiceService {
     _sessionActive = true;
     _finalDelivered = false;
     _lastPartial = '';
+    _usingUrduLocale = true;
+    _retriedLocale = false;
+    _retryPending = false;
 
     try {
-      await _stt.listen(
-        onResult: (result) {
-          if (result.finalResult) {
-            _deliverFinal(result.recognizedWords.trim());
-          } else {
-            _lastPartial = result.recognizedWords;
-            _onPartial?.call(result.recognizedWords);
-          }
-        },
-        listenOptions: SpeechListenOptions(
-          localeId: _sttLocaleId,
-          partialResults: true,
-          cancelOnError: true,
-          listenFor: const Duration(seconds: 30),
-          pauseFor: const Duration(milliseconds: 1200),
-        ),
-      );
+      await _beginListen();
       return true;
     } catch (_) {
       _sessionActive = false;
       onError();
       return false;
     }
+  }
+
+  Future<void> _beginListen() async {
+    _listenStartedAt = DateTime.now();
+    await _stt.listen(
+      onResult: (result) {
+        if (result.finalResult) {
+          _deliverFinal(result.recognizedWords.trim());
+        } else {
+          _lastPartial = result.recognizedWords;
+          _onPartial?.call(result.recognizedWords);
+        }
+      },
+      listenOptions: SpeechListenOptions(
+        localeId: _usingUrduLocale ? _sttLocaleId : _sttFallbackLocaleId,
+        partialResults: true,
+        cancelOnError: true,
+        listenFor: const Duration(seconds: 30),
+        pauseFor: const Duration(milliseconds: 1800),
+      ),
+    );
+  }
+
+  bool get _canRetryLocale =>
+      _sessionActive &&
+      !_finalDelivered &&
+      !_retriedLocale &&
+      _usingUrduLocale;
+
+  /// Urdu recognition came back empty: quietly try once more with
+  /// the fallback locale instead of apologizing straight away.
+  void _retryWithFallbackLocale() {
+    _retriedLocale = true;
+    _usingUrduLocale = false;
+    _retryPending = true;
+    _lastPartial = '';
+    Future.delayed(const Duration(milliseconds: 450), () async {
+      _retryPending = false;
+      if (!_sessionActive || _finalDelivered) return;
+      try {
+        await _beginListen();
+      } catch (_) {
+        _finalDelivered = true;
+        _sessionActive = false;
+        _onListenError?.call();
+      }
+    });
   }
 
   /// Stop listening; the recognizer delivers its final result.
@@ -177,6 +230,10 @@ class VoiceService {
 
   void _deliverFinal(String text) {
     if (!_sessionActive || _finalDelivered) return;
+    if (text.trim().isEmpty && _canRetryLocale) {
+      _retryWithFallbackLocale();
+      return;
+    }
     _finalDelivered = true;
     _sessionActive = false;
     _onFinal?.call(text);
@@ -188,6 +245,10 @@ class VoiceService {
     // instead of failing the whole turn.
     if (_lastPartial.trim().isNotEmpty) {
       _deliverFinal(_lastPartial.trim());
+      return;
+    }
+    if (_canRetryLocale) {
+      _retryWithFallbackLocale();
       return;
     }
     _finalDelivered = true;
@@ -210,8 +271,10 @@ class VoiceService {
 
     final language = _pickLanguage(trimmed, hint);
     final voice = language == JarvisLanguage.urdu
-        ? EdgeTts.urduVoice
-        : EdgeTts.englishVoice;
+        ? (femaleVoice ? EdgeTts.urduVoiceFemale : EdgeTts.urduVoice)
+        : (femaleVoice
+              ? EdgeTts.englishVoiceFemale
+              : EdgeTts.englishVoice);
     final langCode = language == JarvisLanguage.urdu ? 'ur-PK' : 'en-GB';
 
     _speaking = true;

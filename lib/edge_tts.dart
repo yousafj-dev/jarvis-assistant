@@ -18,7 +18,9 @@ class EdgeTts {
   EdgeTts._();
 
   static const String urduVoice = 'ur-PK-AsadNeural';
+  static const String urduVoiceFemale = 'ur-PK-UzmaNeural';
   static const String englishVoice = 'en-GB-RyanNeural';
+  static const String englishVoiceFemale = 'en-GB-SoniaNeural';
 
   static const String _trustedClientToken = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
 

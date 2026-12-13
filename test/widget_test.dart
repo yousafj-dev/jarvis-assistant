@@ -28,7 +28,8 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.takeException(), isNull);
-      expect(find.text('Tap to speak'), findsOneWidget);
+      expect(find.text('Call Contact'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   });

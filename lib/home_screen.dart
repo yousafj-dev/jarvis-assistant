@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'actions.dart';
 import 'brain_service.dart';
@@ -8,8 +10,34 @@ import 'language.dart';
 import 'orb.dart';
 import 'voice_service.dart';
 
-/// Jarvis home screen: arc-reactor orb, greeting, response card,
-/// suggestion chips, text fallback and the glowing mic button.
+/// One line of conversation history.
+class ChatEntry {
+  const ChatEntry({
+    required this.fromUser,
+    required this.text,
+    required this.time,
+  });
+
+  final bool fromUser;
+  final String text;
+  final DateTime time;
+
+  Map<String, dynamic> toJson() => {
+    'u': fromUser,
+    't': text,
+    'ts': time.millisecondsSinceEpoch,
+  };
+
+  factory ChatEntry.fromJson(Map<String, dynamic> json) => ChatEntry(
+    fromUser: json['u'] as bool? ?? false,
+    text: json['t'] as String? ?? '',
+    time: DateTime.fromMillisecondsSinceEpoch(json['ts'] as int? ?? 0),
+  );
+}
+
+/// Jarvis premium home: HUD orb, glass quick actions, conversation
+/// card, ask bar and a bottom bar (Home, History, mic, Tools,
+/// Settings) — following the approved reference design.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -23,18 +51,33 @@ class _HomeScreenState extends State<HomeScreen> {
   final JarvisActions _actions = JarvisActions();
   final TextEditingController _textController = TextEditingController();
 
+  int _tab = 0;
   JarvisState _state = JarvisState.idle;
   bool _voiceFailed = false;
+  // The user speaks Urdu first; apologies and fallbacks match the
+  // last language he actually used.
+  JarvisLanguage _lastLanguage = JarvisLanguage.urdu;
   String _cardLabel = 'JARVIS';
   String _cardText =
       'At your service, Sir. Tap the microphone and tell me what you need.';
 
+  final List<ChatEntry> _history = [];
+  String _langPref = 'auto'; // auto | urdu | english
+  bool _femaleVoice = false;
+
   String get _greeting {
     final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good morning, Sir.';
-    if (hour < 17) return 'Good afternoon, Sir.';
-    return 'Good evening, Sir.';
+    if (hour < 12) return 'Good morning,';
+    if (hour < 17) return 'Good afternoon,';
+    return 'Good evening,';
   }
+
+  /// Language Jarvis should reply in, honoring the Settings choice.
+  JarvisLanguage get _replyLanguage => switch (_langPref) {
+    'urdu' => JarvisLanguage.urdu,
+    'english' => JarvisLanguage.english,
+    _ => _lastLanguage,
+  };
 
   @override
   void initState() {
@@ -43,6 +86,62 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_voice.warmUp());
     });
+    unawaited(_loadSaved());
+  }
+
+  Future<void> _loadSaved() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedHistory = prefs.getString('history');
+      if (!mounted) return;
+      setState(() {
+        _langPref = prefs.getString('langPref') ?? 'auto';
+        _femaleVoice = prefs.getBool('femaleVoice') ?? false;
+        _voice.femaleVoice = _femaleVoice;
+        if (savedHistory != null) {
+          final list = jsonDecode(savedHistory) as List<dynamic>;
+          _history
+            ..clear()
+            ..addAll(
+              list.map(
+                (e) => ChatEntry.fromJson(e as Map<String, dynamic>),
+              ),
+            );
+        }
+      });
+    } catch (_) {
+      // Defaults are fine if storage is unavailable.
+    }
+  }
+
+  Future<void> _saveSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('langPref', _langPref);
+      await prefs.setBool('femaleVoice', _femaleVoice);
+    } catch (_) {
+      // Non-fatal.
+    }
+  }
+
+  void _record(bool fromUser, String text) {
+    _history.add(
+      ChatEntry(fromUser: fromUser, text: text, time: DateTime.now()),
+    );
+    while (_history.length > 100) {
+      _history.removeAt(0);
+    }
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'history',
+          jsonEncode(_history.map((e) => e.toJson()).toList()),
+        );
+      } catch (_) {
+        // Non-fatal.
+      }
+    }());
   }
 
   @override
@@ -57,6 +156,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // ------------------------------------------------------------------
 
   Future<void> _onMicTap() async {
+    if (_tab != 0) setState(() => _tab = 0);
     if (_state == JarvisState.listening) {
       await _voice.stopListening();
       return;
@@ -73,7 +173,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _cardLabel = 'YOU';
       _cardText = 'Listening…';
     });
-    final started = await _voice.startListening(
+    await _voice.startListening(
       onPartial: (partial) {
         if (!mounted || _state != JarvisState.listening) return;
         setState(() {
@@ -94,19 +194,26 @@ class _HomeScreenState extends State<HomeScreen> {
         unawaited(_apologize());
       },
     );
-    if (!started && mounted && _state == JarvisState.listening) {
-      // startListening already routed the failure to onError.
-    }
   }
 
   Future<void> _apologize() async {
-    const reply =
-        "I'm sorry, Sir. I couldn't hear that clearly. Please try again.";
-    await _reply(reply);
+    if (_replyLanguage == JarvisLanguage.urdu) {
+      await _reply(
+        'Sir, maaf karna, saaf sunai nahi diya. Dobara bolo.',
+        hint: JarvisLanguage.urdu,
+      );
+    } else {
+      await _reply(
+        "I'm sorry, Sir. I couldn't hear that clearly. Please try again.",
+        hint: JarvisLanguage.english,
+      );
+    }
   }
 
   Future<void> _process(String text) async {
     final hint = detectLanguage(text);
+    _lastLanguage = hint;
+    _record(true, text);
     setState(() {
       _state = JarvisState.thinking;
       _cardLabel = 'YOU';
@@ -119,14 +226,20 @@ class _HomeScreenState extends State<HomeScreen> {
         await _reply(action.reply, hint: hint, deferred: action.deferred);
         return;
       }
-      final reply = await _brain.ask(text);
+      final reply = await _brain.ask(
+        text,
+        hint: _replyLanguage,
+        replyLanguage: _langPref == 'auto' ? null : _replyLanguage,
+      );
       if (!mounted) return;
-      await _reply(reply, hint: hint);
+      await _reply(reply, hint: _replyLanguage);
     } catch (_) {
       if (!mounted) return;
       await _reply(
-        "I'm having trouble reaching my systems, Sir. Please try again.",
-        hint: hint,
+        _replyLanguage == JarvisLanguage.urdu
+            ? 'Sir, mere system tak rasai nahi ho rahi. Dobara koshish karo.'
+            : "I'm having trouble reaching my systems, Sir. Please try again.",
+        hint: _replyLanguage,
       );
     }
   }
@@ -139,6 +252,7 @@ class _HomeScreenState extends State<HomeScreen> {
     Future<void> Function()? deferred,
   }) async {
     if (!mounted) return;
+    _record(false, reply);
     setState(() {
       _cardLabel = 'JARVIS';
       _cardText = reply;
@@ -162,14 +276,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _onChipTap(String command) {
-    if (_state == JarvisState.listening || _state == JarvisState.thinking) {
-      return;
-    }
-    unawaited(_voice.stopSpeaking());
-    unawaited(_process(command));
-  }
-
   void _onTextSubmit(String value) {
     final text = value.trim();
     if (text.isEmpty) return;
@@ -177,6 +283,23 @@ class _HomeScreenState extends State<HomeScreen> {
     FocusScope.of(context).unfocus();
     unawaited(_voice.stopSpeaking());
     unawaited(_process(text));
+  }
+
+  /// Quick action that needs a spoken detail: show a hint, then listen.
+  void _hintAndListen(String hint) {
+    setState(() {
+      _tab = 0;
+      _cardLabel = 'JARVIS';
+      _cardText = hint;
+    });
+    unawaited(_voice.stopSpeaking());
+    unawaited(_onMicTap());
+  }
+
+  void _runCommand(String command) {
+    setState(() => _tab = 0);
+    unawaited(_voice.stopSpeaking());
+    unawaited(_process(command));
   }
 
   // ------------------------------------------------------------------
@@ -190,69 +313,84 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           const Positioned.fill(child: _JarvisBackground()),
           SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 26),
-              child: Column(
-                children: [
-                  _buildTopBar(),
-                  const SizedBox(height: 30),
-                  Text(
-                    _greeting,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 27,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFFF0F9FF),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'How may I assist you today?',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 14, color: Color(0xFF7DD3FC)),
-                  ),
-                  const SizedBox(height: 26),
-                  ArcReactorOrb(state: _state, size: 250),
-                  const SizedBox(height: 18),
-                  Text(
-                    _state.label,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 3,
-                      color: Color(0xFF7DD3FC),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  VoiceWaveform(
-                    active:
-                        _state == JarvisState.listening ||
-                        _state == JarvisState.speaking,
-                  ),
-                  const SizedBox(height: 20),
-                  _buildResponseCard(),
-                  if (_voiceFailed) ...[
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Voice output failed — check media volume and '
-                      'Text-to-speech in phone Settings.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFFFCA5A5),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 18),
-                  _buildChips(),
-                  const SizedBox(height: 18),
-                  _buildTextInput(),
-                  const SizedBox(height: 24),
-                  _buildMicButton(),
-                ],
-              ),
+            bottom: false,
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                _buildHomeTab(context),
+                _buildHistoryTab(),
+                _buildToolsTab(),
+                _buildSettingsTab(),
+              ],
             ),
           ),
+        ],
+      ),
+      floatingActionButton: _buildMicButton(),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      bottomNavigationBar: _buildBottomBar(),
+    );
+  }
+
+  Widget _buildHomeTab(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final orbSize = (width * 0.65).clamp(210.0, 258.0);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+      child: Column(
+        children: [
+          _buildTopBar(),
+          const SizedBox(height: 14),
+          RichText(
+            textAlign: TextAlign.center,
+            text: TextSpan(
+              style: const TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w300,
+                color: Color(0xFFF0F9FF),
+              ),
+              children: [
+                TextSpan(text: '$_greeting '),
+                const TextSpan(
+                  text: 'Sir.',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'HOW MAY I ASSIST YOU TODAY?',
+            style: TextStyle(
+              fontSize: 11,
+              letterSpacing: 2,
+              color: Color(0xFF7DD3FC),
+            ),
+          ),
+          const SizedBox(height: 6),
+          ArcReactorOrb(state: _state, size: orbSize),
+          _buildStatusRow(),
+          const SizedBox(height: 8),
+          VoiceWaveform(
+            active:
+                _state == JarvisState.listening ||
+                _state == JarvisState.speaking,
+          ),
+          const SizedBox(height: 12),
+          _buildResponseCard(),
+          if (_voiceFailed) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'Voice output failed — check media volume and '
+              'Text-to-speech in phone Settings.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: Color(0xFFFCA5A5)),
+            ),
+          ],
+          const SizedBox(height: 12),
+          _buildQuickActions(),
+          const SizedBox(height: 12),
+          _buildAskBar(),
         ],
       ),
     );
@@ -265,46 +403,56 @@ class _HomeScreenState extends State<HomeScreen> {
         RichText(
           text: const TextSpan(
             style: TextStyle(
-              fontSize: 15,
+              fontSize: 17,
               fontWeight: FontWeight.w800,
-              letterSpacing: 4,
+              letterSpacing: 6,
             ),
             children: [
-              TextSpan(
-                text: 'JAR',
-                style: TextStyle(color: Color(0xFFBAE6FD)),
-              ),
-              TextSpan(
-                text: 'VIS',
-                style: TextStyle(color: Color(0xFF38BDF8)),
-              ),
+              TextSpan(text: 'JAR', style: TextStyle(color: Color(0xFFE0F2FE))),
+              TextSpan(text: 'VIS', style: TextStyle(color: Color(0xFF38BDF8))),
             ],
           ),
         ),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF22C55E),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF22C55E).withValues(alpha: 0.9),
-                    blurRadius: 8,
-                  ),
-                ],
-              ),
+            _glassIconButton(
+              Icons.settings,
+              () => setState(() => _tab = 3),
             ),
-            const SizedBox(width: 6),
-            const Text(
-              'ALL SYSTEMS ONLINE',
-              style: TextStyle(
-                fontSize: 11,
-                letterSpacing: 1,
-                color: Color(0xFF7DD3FC),
+            const SizedBox(width: 10),
+            GestureDetector(
+              onTap: () => setState(() => _tab = 3),
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const RadialGradient(
+                    center: Alignment(-0.3, -0.3),
+                    colors: [Color(0xFF7DD3FC), Color(0xFF0284C7)],
+                  ),
+                  border: Border.all(
+                    color: const Color(0xFFE0F2FE).withValues(alpha: 0.75),
+                    width: 2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF38BDF8).withValues(alpha: 0.65),
+                      blurRadius: 16,
+                    ),
+                  ],
+                ),
+                child: const Center(
+                  child: Text(
+                    'Y',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -313,36 +461,143 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _glassIconButton(IconData icon, VoidCallback onTap) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                const Color(0xFF104A78).withValues(alpha: 0.6),
+                const Color(0xFF04182A).withValues(alpha: 0.6),
+              ],
+            ),
+            border: Border.all(
+              color: const Color(0xFF7DD3FC).withValues(alpha: 0.4),
+            ),
+          ),
+          child: Icon(icon, color: const Color(0xFFA5E3FF), size: 19),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusRow() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Container(
+          width: 32,
+          height: 1,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Colors.transparent, Color(0xFF38BDF8)],
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          _state.label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 6,
+            color: Color(0xFFA5E3FF),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Container(
+          width: 32,
+          height: 1,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF38BDF8), Colors.transparent],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  BoxDecoration _glassDecoration({double radius = 20}) {
+    return BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          const Color(0xFF104A78).withValues(alpha: 0.55),
+          const Color(0xFF04182A).withValues(alpha: 0.6),
+        ],
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: const Color(0xFF7DD3FC).withValues(alpha: 0.42),
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: const Color(0xFF0284C7).withValues(alpha: 0.26),
+          blurRadius: 28,
+        ),
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.45),
+          blurRadius: 24,
+          offset: const Offset(0, 12),
+        ),
+      ],
+    );
+  }
+
   Widget _buildResponseCard() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF082F49).withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
-        ),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 14),
+      decoration: _glassDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            _cardLabel,
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 2,
-              color: Color(0xFF38BDF8),
-            ),
+          Row(
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF38BDF8),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF38BDF8).withValues(alpha: 0.9),
+                      blurRadius: 8,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                _cardLabel,
+                style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 3,
+                  color: Color(0xFF38BDF8),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 7),
           Text(
             _cardText,
             style: const TextStyle(
-              fontSize: 15,
-              height: 1.55,
-              color: Color(0xFFE0F2FE),
+              fontSize: 14.5,
+              height: 1.5,
+              color: Color(0xFFF0F9FF),
             ),
           ),
         ],
@@ -350,43 +605,99 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildChips() {
-    const chips = [
-      'Call Ahmed',
-      'Set alarm 7 AM',
-      'Weather today',
-      'Open WhatsApp',
+  Widget _buildQuickActions() {
+    final urdu = _replyLanguage == JarvisLanguage.urdu;
+    final actions = <(IconData, String, String, VoidCallback)>[
+      (
+        Icons.call,
+        'Call Contact',
+        'Voice calling',
+        () => _hintAndListen(
+          urdu
+              ? 'Sir, kis ko call karun? Naam bolo, jaise: Ahmed ko call karo.'
+              : 'Who shall I call, Sir? Say a name, like: Call Ahmed.',
+        ),
+      ),
+      (
+        Icons.alarm,
+        'Set Alarm',
+        'Smart reminders',
+        () => _hintAndListen(
+          urdu
+              ? 'Sir, kis time ka alarm lagaun? Bolo, jaise: subah 7 baje alarm lagao.'
+              : 'What time, Sir? Say it like: Set alarm 7 AM.',
+        ),
+      ),
+      (
+        Icons.cloud,
+        'Weather',
+        'Live weather',
+        () => _runCommand(urdu ? 'Aaj mausam kaisa hai' : 'Weather today'),
+      ),
+      (
+        Icons.chat_bubble,
+        'Messages',
+        'Smart messaging',
+        () => _hintAndListen(
+          urdu
+              ? 'Sir, kis ko message bhejun? Bolo, jaise: Ahmed ko WhatsApp par hello bhejo.'
+              : 'Who shall I message, Sir? Say it like: WhatsApp Ahmed hello.',
+        ),
+      ),
     ];
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 9,
-      runSpacing: 9,
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 11,
+      crossAxisSpacing: 11,
+      childAspectRatio: 1.9,
       children: [
-        for (final chip in chips)
+        for (final (icon, title, subtitle, onTap) in actions)
           Material(
-            color: const Color(0xFF082F49).withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(999),
+            color: Colors.transparent,
             child: InkWell(
-              onTap: () => _onChipTap(chip),
-              borderRadius: BorderRadius.circular(999),
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(19),
               child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
+                  horizontal: 15,
+                  vertical: 12,
                 ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: const Color(0xFF38BDF8).withValues(alpha: 0.5),
-                  ),
-                ),
-                child: Text(
-                  chip,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFBAE6FD),
-                  ),
+                decoration: _glassDecoration(radius: 19),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      icon,
+                      color: const Color(0xFF38BDF8),
+                      size: 23,
+                      shadows: [
+                        Shadow(
+                          color: const Color(0xFF38BDF8).withValues(alpha: 0.75),
+                          blurRadius: 10,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFFF0F9FF),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF8FD4F7),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -395,34 +706,34 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildTextInput() {
+  Widget _buildAskBar() {
     return TextField(
       controller: _textController,
       onSubmitted: _onTextSubmit,
       textInputAction: TextInputAction.send,
-      style: const TextStyle(color: Color(0xFFE0F2FE), fontSize: 14),
+      style: const TextStyle(color: Color(0xFFF0F9FF), fontSize: 14),
       decoration: InputDecoration(
-        hintText: 'Type instead…',
+        hintText: 'Ask anything…',
         hintStyle: TextStyle(
-          color: const Color(0xFF7DD3FC).withValues(alpha: 0.6),
+          color: const Color(0xFFA5E3FF).withValues(alpha: 0.7),
           fontSize: 14,
         ),
         filled: true,
-        fillColor: const Color(0xFF082F49).withValues(alpha: 0.35),
+        fillColor: const Color(0xFF0C3A60).withValues(alpha: 0.45),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 12,
+          horizontal: 19,
+          vertical: 14,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(999),
           borderSide: BorderSide(
-            color: const Color(0xFF38BDF8).withValues(alpha: 0.3),
+            color: const Color(0xFF7DD3FC).withValues(alpha: 0.38),
           ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(999),
           borderSide: BorderSide(
-            color: const Color(0xFF38BDF8).withValues(alpha: 0.3),
+            color: const Color(0xFF7DD3FC).withValues(alpha: 0.38),
           ),
         ),
         focusedBorder: OutlineInputBorder(
@@ -439,59 +750,521 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildMicButton() {
     final listening = _state == JarvisState.listening;
-    return Column(
-      children: [
-        GestureDetector(
-          onTap: () => unawaited(_onMicTap()),
-          child: Container(
-            width: 74,
-            height: 74,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const RadialGradient(
-                center: Alignment(0, -0.3),
-                colors: [Color(0xFF7DD3FC), Color(0xFF0284C7)],
-                stops: [0, 0.85],
-              ),
-              border: Border.all(
-                color: const Color(0xFFE0F2FE).withValues(alpha: 0.8),
-                width: 2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF38BDF8).withValues(alpha: 0.9),
-                  blurRadius: 34,
+    return GestureDetector(
+      onTap: () => unawaited(_onMicTap()),
+      child: Container(
+        width: 66,
+        height: 66,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: const RadialGradient(
+            center: Alignment(0, -0.35),
+            colors: [Color(0xFFA5E3FF), Color(0xFF0EA5E9), Color(0xFF0369A1)],
+            stops: [0, 0.55, 1],
+          ),
+          border: Border.all(
+            color: const Color(0xFFE0F2FE).withValues(alpha: 0.9),
+            width: 2,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF38BDF8).withValues(alpha: 0.95),
+              blurRadius: 40,
+            ),
+            BoxShadow(
+              color: const Color(0xFF0284C7).withValues(alpha: 0.55),
+              blurRadius: 28,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: Icon(
+          listening ? Icons.stop : Icons.mic,
+          color: Colors.white,
+          size: 28,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomBar() {
+    Widget tab(int index, IconData icon, String label) {
+      final active = _tab == index;
+      final color = active
+          ? const Color(0xFFE0F2FE)
+          : const Color(0xFF7DD3FC);
+      return Expanded(
+        child: InkWell(
+          onTap: () => setState(() => _tab = index),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  color: color,
+                  size: 22,
+                  shadows: active
+                      ? [
+                          Shadow(
+                            color: const Color(0xFF38BDF8)
+                                .withValues(alpha: 0.9),
+                            blurRadius: 10,
+                          ),
+                        ]
+                      : null,
                 ),
-                BoxShadow(
-                  color: const Color(0xFF0284C7).withValues(alpha: 0.5),
-                  blurRadius: 26,
-                  offset: const Offset(0, 10),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  style: TextStyle(fontSize: 10.5, color: color),
                 ),
               ],
             ),
-            child: Icon(
-              listening ? Icons.stop : Icons.mic,
-              color: Colors.white,
-              size: 30,
-            ),
           ),
         ),
-        const SizedBox(height: 10),
-        Text(
-          listening ? 'Tap to stop' : 'Tap to speak',
-          style: const TextStyle(
-            fontSize: 12,
-            letterSpacing: 1,
-            color: Color(0xFF7DD3FC),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFF082A48).withValues(alpha: 0.72),
+            const Color(0xFF020A14).withValues(alpha: 0.96),
+          ],
+        ),
+        border: Border(
+          top: BorderSide(
+            color: const Color(0xFF7DD3FC).withValues(alpha: 0.3),
+          ),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            tab(0, Icons.home, 'Home'),
+            tab(1, Icons.history, 'History'),
+            const SizedBox(width: 76), // space for the center mic
+            tab(2, Icons.build, 'Tools'),
+            tab(3, Icons.settings, 'Settings'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // History / Tools / Settings tabs
+  // ------------------------------------------------------------------
+
+  Widget _tabHeader(String title, {Widget? trailing}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFFF0F9FF),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHistoryTab() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _tabHeader(
+          'History',
+          trailing: _history.isEmpty
+              ? null
+              : TextButton(
+                  onPressed: () {
+                    setState(_history.clear);
+                    unawaited(() async {
+                      try {
+                        final prefs =
+                            await SharedPreferences.getInstance();
+                        await prefs.remove('history');
+                      } catch (_) {
+                        // Non-fatal.
+                      }
+                    }());
+                  },
+                  child: const Text(
+                    'Clear',
+                    style: TextStyle(color: Color(0xFF7DD3FC)),
+                  ),
+                ),
+        ),
+        Expanded(
+          child: _history.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(28),
+                    child: Text(
+                      'No conversation yet, Sir.\nTap the microphone and say something.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.6,
+                        color: Color(0xFF8FD4F7),
+                      ),
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 90),
+                  itemCount: _history.length,
+                  itemBuilder: (context, index) {
+                    final entry = _history[_history.length - 1 - index];
+                    final time =
+                        '${entry.time.hour.toString().padLeft(2, '0')}:'
+                        '${entry.time.minute.toString().padLeft(2, '0')}';
+                    return Align(
+                      alignment: entry.fromUser
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 15,
+                          vertical: 11,
+                        ),
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+                        ),
+                        decoration: _glassDecoration(radius: 17).copyWith(
+                          border: Border.all(
+                            color: entry.fromUser
+                                ? const Color(0xFF38BDF8)
+                                      .withValues(alpha: 0.65)
+                                : const Color(0xFF7DD3FC)
+                                      .withValues(alpha: 0.32),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entry.fromUser ? 'YOU · $time' : 'JARVIS · $time',
+                              style: const TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 2,
+                                color: Color(0xFF38BDF8),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              entry.text,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                height: 1.45,
+                                color: Color(0xFFF0F9FF),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildToolsTab() {
+    final tools = <(IconData, String, String, VoidCallback)>[
+      (
+        Icons.call,
+        'Call a contact',
+        '“Ahmed ko call karo”',
+        () => _hintAndListen('Sir, kis ko call karun? Naam bolo.'),
+      ),
+      (
+        Icons.chat_bubble,
+        'WhatsApp message',
+        '“Ahmed ko WhatsApp par hello bhejo”',
+        () => _hintAndListen('Sir, kis ko message bhejun? Naam aur message bolo.'),
+      ),
+      (
+        Icons.alarm,
+        'Set an alarm',
+        '“Subah 7 baje alarm lagao”',
+        () => _hintAndListen('Sir, kis time ka alarm lagaun?'),
+      ),
+      (
+        Icons.flashlight_on,
+        'Torch',
+        '“Torch on karo”',
+        () => _runCommand('Torch on karo'),
+      ),
+      (
+        Icons.photo_camera,
+        'Camera',
+        '“Camera kholo”',
+        () => _runCommand('Camera kholo'),
+      ),
+      (
+        Icons.apps,
+        'Open an app',
+        '“WhatsApp kholo”',
+        () => _hintAndListen('Sir, konsi app kholun? Naam bolo.'),
+      ),
+      (
+        Icons.directions,
+        'Directions',
+        '“Lahore ka rasta batao”',
+        () => _hintAndListen('Sir, kahan ka rasta bataun? Jagah ka naam bolo.'),
+      ),
+      (
+        Icons.schedule,
+        'Time and date',
+        '“Time kia hai”',
+        () => _runCommand('Time kia hai'),
+      ),
+      (
+        Icons.cloud,
+        'Weather',
+        '“Aaj mausam kaisa hai”',
+        () => _runCommand('Aaj mausam kaisa hai'),
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _tabHeader('Tools'),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Text(
+            'Tap a tool, or just say the command, Sir.',
+            style: TextStyle(fontSize: 13, color: Color(0xFF8FD4F7)),
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 90),
+            itemCount: tools.length,
+            itemBuilder: (context, index) {
+              final (icon, title, example, onTap) = tools[index];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: onTap,
+                    borderRadius: BorderRadius.circular(17),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 15,
+                        vertical: 13,
+                      ),
+                      decoration: _glassDecoration(radius: 17),
+                      child: Row(
+                        children: [
+                          Icon(
+                            icon,
+                            color: const Color(0xFF38BDF8),
+                            size: 24,
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFFF0F9FF),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  example,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF8FD4F7),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(
+                            Icons.arrow_forward_ios,
+                            color: Color(0xFF7DD3FC),
+                            size: 15,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ],
     );
   }
+
+  Widget _buildSettingsTab() {
+    Widget optionRow<T>(
+      String title,
+      String subtitle,
+      List<(T, String)> options,
+      T selected,
+      ValueChanged<T> onChanged,
+    ) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: _glassDecoration(radius: 19),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFFF0F9FF),
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: Color(0xFF8FD4F7),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 9,
+              children: [
+                for (final (value, label) in options)
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: value == selected,
+                    onSelected: (_) => onChanged(value),
+                    selectedColor: const Color(0xFF0284C7),
+                    backgroundColor: const Color(0xFF082F49)
+                        .withValues(alpha: 0.55),
+                    labelStyle: TextStyle(
+                      color: value == selected
+                          ? Colors.white
+                          : const Color(0xFFBAE6FD),
+                      fontWeight: FontWeight.w600,
+                    ),
+                    side: BorderSide(
+                      color: const Color(0xFF38BDF8).withValues(alpha: 0.5),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 90),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _tabHeader('Settings'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              children: [
+                optionRow<String>(
+                  'Reply language',
+                  'Auto matches the language you speak, Sir.',
+                  const [
+                    ('auto', 'Auto'),
+                    ('urdu', 'Urdu'),
+                    ('english', 'English'),
+                  ],
+                  _langPref,
+                  (value) {
+                    setState(() => _langPref = value);
+                    unawaited(_saveSettings());
+                  },
+                ),
+                const SizedBox(height: 12),
+                optionRow<bool>(
+                  'Jarvis voice',
+                  'Human-like Urdu and English voice at natural speed.',
+                  const [(false, 'Male'), (true, 'Female')],
+                  _femaleVoice,
+                  (value) {
+                    setState(() {
+                      _femaleVoice = value;
+                      _voice.femaleVoice = value;
+                    });
+                    unawaited(_saveSettings());
+                  },
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: _glassDecoration(radius: 19),
+                  child: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'About Jarvis',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFFF0F9FF),
+                        ),
+                      ),
+                      SizedBox(height: 6),
+                      Text(
+                        'Version 1.1.0\n\n'
+                        'Your voice assistant, Sir. The microphone only '
+                        'listens when you tap it, contacts stay on this '
+                        'phone, and nothing is stored anywhere else. '
+                        'Spoken words are sent as text to the AI and '
+                        'voice services so Jarvis can answer aloud.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.55,
+                          color: Color(0xFFBAE6FD),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-/// Dark navy radial background with a faint cyan tech grid,
-/// matching the approved design.
+/// Dark navy background with aurora glows and a faint tech grid,
+/// matching the approved premium design.
 class _JarvisBackground extends StatelessWidget {
   const _JarvisBackground();
 
@@ -500,10 +1273,10 @@ class _JarvisBackground extends StatelessWidget {
     return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: RadialGradient(
-          center: Alignment(0, -0.35),
-          radius: 1.25,
+          center: Alignment(0, -0.55),
+          radius: 1.3,
           colors: [Color(0xFF0B2A4A), Color(0xFF04121F), Color(0xFF010409)],
-          stops: [0, 0.5, 1],
+          stops: [0, 0.52, 1],
         ),
       ),
       child: CustomPaint(painter: _GridPainter()),
@@ -515,9 +1288,9 @@ class _GridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.05)
+      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.04)
       ..strokeWidth = 1;
-    const step = 34.0;
+    const step = 32.0;
     for (double x = 0; x <= size.width; x += step) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
     }
@@ -530,13 +1303,13 @@ class _GridPainter extends CustomPainter {
       fadeRect,
       Paint()
         ..shader = RadialGradient(
-          center: const Alignment(0, -0.2),
+          center: const Alignment(0, -0.25),
           radius: 0.95,
           colors: [
             const Color(0xFF010409).withValues(alpha: 0),
-            const Color(0xFF010409).withValues(alpha: 0.55),
+            const Color(0xFF010409).withValues(alpha: 0.6),
           ],
-          stops: const [0.45, 1],
+          stops: const [0.42, 1],
         ).createShader(fadeRect),
     );
   }
