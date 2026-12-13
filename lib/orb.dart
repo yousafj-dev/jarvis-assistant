@@ -38,7 +38,13 @@ class _ArcReactorOrbState extends State<ArcReactorOrb>
   @override
   void initState() {
     super.initState();
-    _pulse = AnimationController(vsync: this)..repeat(reverse: true);
+    // Duration must be set before repeat(): repeating a controller
+    // with no duration throws, which aborted the whole first frame
+    // (blank gray screen in release builds).
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    )..repeat(reverse: true);
     _rotate = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 24),

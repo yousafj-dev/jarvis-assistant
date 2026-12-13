@@ -15,9 +15,11 @@ import 'language.dart';
 /// and English at natural 1x speed — and falls back to the
 /// on-device voice on any failure, so Jarvis always answers aloud.
 class VoiceService {
-  final SpeechToText _stt = SpeechToText();
-  final FlutterTts _deviceTts = FlutterTts();
-  final AudioPlayer _player = AudioPlayer();
+  // Created lazily on first use (inside try/catch-guarded methods),
+  // so constructing VoiceService can never break the first frame.
+  late final SpeechToText _stt = SpeechToText();
+  late final FlutterTts _deviceTts = FlutterTts();
+  late final AudioPlayer _player = AudioPlayer();
 
   bool _sttReady = false;
   String? _sttLocaleId;

@@ -1,19 +1,65 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'home_screen.dart';
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: Color(0xFF010409),
-      systemNavigationBarIconBrightness: Brightness.light,
-    ),
+  // Any unexpected error is shown on screen in plain text instead of
+  // a blank gray screen, so a screenshot always reveals the cause.
+  ErrorWidget.builder = (details) {
+    return Material(
+      color: const Color(0xFF010409),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          child: Text(
+            'Jarvis hit a problem, Sir.\n\n${details.exception}',
+            style: const TextStyle(color: Color(0xFFE0F2FE), fontSize: 14),
+          ),
+        ),
+      ),
+    );
+  };
+
+  runZonedGuarded(
+    () {
+      WidgetsFlutterBinding.ensureInitialized();
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.light,
+          systemNavigationBarColor: Color(0xFF010409),
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
+      );
+      runApp(const JarvisApp());
+    },
+    (error, stack) {
+      // Last-resort guard: never die silently on a blank screen.
+      runApp(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(
+            backgroundColor: const Color(0xFF010409),
+            body: Padding(
+              padding: const EdgeInsets.all(24),
+              child: SingleChildScrollView(
+                child: Text(
+                  'Jarvis hit a problem, Sir.\n\n$error',
+                  style: const TextStyle(
+                    color: Color(0xFFE0F2FE),
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
   );
-  runApp(const JarvisApp());
 }
 
 /// Jarvis — a voice-first AI assistant for Android. Speaks Urdu and

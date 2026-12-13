@@ -1,12 +1,37 @@
-// Unit tests for Jarvis language detection and command parsing.
+// Unit tests for Jarvis language detection and command parsing,
+// plus a widget smoke test that pumps the home screen so a
+// first-frame throw (the blank gray screen bug) fails here first.
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis_assistant/actions.dart';
+import 'package:jarvis_assistant/home_screen.dart';
 import 'package:jarvis_assistant/language.dart';
+import 'package:jarvis_assistant/orb.dart';
 import 'package:jarvis_assistant/sha256.dart';
 
 void main() {
+  group('home screen smoke test', () {
+    testWidgets('orb pumps in every state without throwing', (tester) async {
+      for (final state in JarvisState.values) {
+        await tester.pumpWidget(
+          MaterialApp(home: Scaffold(body: ArcReactorOrb(state: state))),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('home screen pumps without throwing', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Tap to speak'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
   group('detectLanguage', () {
     test('English stays English', () {
       expect(
