@@ -486,8 +486,8 @@ class _HomeScreenState extends State<HomeScreen> {
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [
-                const Color(0xFF104A78).withValues(alpha: 0.6),
-                const Color(0xFF04182A).withValues(alpha: 0.6),
+                const Color(0xFF141C2C).withValues(alpha: 0.72),
+                Colors.black.withValues(alpha: 0.85),
               ],
             ),
             border: Border.all(
@@ -543,8 +543,8 @@ class _HomeScreenState extends State<HomeScreen> {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          const Color(0xFF104A78).withValues(alpha: 0.55),
-          const Color(0xFF04182A).withValues(alpha: 0.6),
+          const Color(0xFF141C2C).withValues(alpha: 0.72),
+          Colors.black.withValues(alpha: 0.85),
         ],
       ),
       borderRadius: BorderRadius.circular(radius),
@@ -729,7 +729,7 @@ class _HomeScreenState extends State<HomeScreen> {
           fontSize: 14,
         ),
         filled: true,
-        fillColor: const Color(0xFF0C3A60).withValues(alpha: 0.45),
+        fillColor: const Color(0xFF141C2C).withValues(alpha: 0.72),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 19,
           vertical: 14,
@@ -839,14 +839,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            const Color(0xFF082A48).withValues(alpha: 0.72),
-            const Color(0xFF020A14).withValues(alpha: 0.96),
-          ],
-        ),
+        color: Colors.black,
         border: Border(
           top: BorderSide(
             color: const Color(0xFF7DD3FC).withValues(alpha: 0.3),
@@ -1310,7 +1303,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     selected: value == selected,
                     onSelected: (_) => onChanged(value),
                     selectedColor: const Color(0xFF0284C7),
-                    backgroundColor: const Color(0xFF082F49)
+                    backgroundColor: const Color(0xFF141C2C)
                         .withValues(alpha: 0.55),
                     labelStyle: TextStyle(
                       color: value == selected
@@ -1379,7 +1372,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       .withValues(alpha: 0.55),
                                 ),
                                 filled: true,
-                                fillColor: const Color(0xFF082F49)
+                                fillColor: const Color(0xFF141C2C)
                                     .withValues(alpha: 0.55),
                                 contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 15,
@@ -1510,57 +1503,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// Dark navy background with aurora glows and a faint tech grid,
-/// matching the approved premium design.
+/// Full black background (user order) so the bubble and waves
+/// shine on pure black.
 class _JarvisBackground extends StatelessWidget {
   const _JarvisBackground();
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(0, -0.55),
-          radius: 1.3,
-          colors: [Color(0xFF0B2A4A), Color(0xFF04121F), Color(0xFF010409)],
-          stops: [0, 0.52, 1],
-        ),
-      ),
-      child: CustomPaint(painter: _GridPainter()),
-    );
+    return const ColoredBox(color: Colors.black);
   }
-}
-
-class _GridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.04)
-      ..strokeWidth = 1;
-    const step = 32.0;
-    for (double x = 0; x <= size.width; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (double y = 0; y <= size.height; y += step) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-    // Fade the grid toward the edges like the design's mask.
-    final fadeRect = Offset.zero & size;
-    canvas.drawRect(
-      fadeRect,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(0, -0.25),
-          radius: 0.95,
-          colors: [
-            const Color(0xFF010409).withValues(alpha: 0),
-            const Color(0xFF010409).withValues(alpha: 0.6),
-          ],
-          stops: const [0.42, 1],
-        ).createShader(fadeRect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_GridPainter oldDelegate) => false;
 }

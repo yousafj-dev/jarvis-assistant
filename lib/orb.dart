@@ -15,9 +15,13 @@ extension JarvisStateLabel on JarvisState {
 }
 
 /// The Jarvis orb: a glossy iridescent glass bubble with swirling
-/// blue, violet and pink bands, matching the app logo and the
-/// reference design. Swirls rotate slowly, faster while thinking;
-/// the sphere breathes, strongest while speaking.
+/// blue, violet and pink bands, glowing sound waves through it and
+/// ripple rings expanding around it — matching the approved design
+/// and the app logo, on a full black background.
+///
+/// Animation by state: idle = slow breathing and gentle waves,
+/// listening/speaking = bigger faster waves and ripples,
+/// thinking = faster swirling.
 class ArcReactorOrb extends StatefulWidget {
   const ArcReactorOrb({super.key, required this.state, this.size = 226});
 
@@ -66,8 +70,8 @@ class _ArcReactorOrbState extends State<ArcReactorOrb>
     if (!_pulse.isAnimating) _pulse.repeat(reverse: true);
     _rotate.duration = switch (state) {
       JarvisState.thinking => const Duration(seconds: 7),
-      JarvisState.listening => const Duration(seconds: 18),
-      JarvisState.speaking => const Duration(seconds: 22),
+      JarvisState.listening => const Duration(seconds: 14),
+      JarvisState.speaking => const Duration(seconds: 16),
       JarvisState.idle => const Duration(seconds: 36),
     };
     if (!_rotate.isAnimating) _rotate.repeat();
@@ -94,6 +98,7 @@ class _ArcReactorOrbState extends State<ArcReactorOrb>
               state: widget.state,
               pulse: t,
               rotation: _rotate.value * 2 * math.pi,
+              progress: _rotate.value,
             ),
           );
         },
@@ -107,11 +112,13 @@ class _BubblePainter extends CustomPainter {
     required this.state,
     required this.pulse,
     required this.rotation,
+    required this.progress,
   });
 
   final JarvisState state;
   final double pulse; // 0..1
   final double rotation; // radians
+  final double progress; // 0..1 loop
 
   double get _amplitude => switch (state) {
     JarvisState.idle => 0.025,
@@ -120,18 +127,81 @@ class _BubblePainter extends CustomPainter {
     JarvisState.speaking => 0.09,
   };
 
-  // Iridescent swirl bands: radius factor, start angle, sweep,
-  // color, alpha, stroke factor, rotation speed/direction.
-  static const _swirls = <(double, double, double, Color, double, double, double)>[
-    (0.90, -2.79, 3.67, Color(0xFF2563EB), 0.85, 0.33, 1.0),
-    (0.85, -1.05, 2.97, Color(0xFF06B6D4), 0.75, 0.28, -0.7),
-    (0.77, 0.52, 3.32, Color(0xFF7C3AED), 0.80, 0.31, 0.85),
-    (0.69, 2.09, 3.14, Color(0xFFDB2777), 0.70, 0.26, -0.9),
-    (0.62, -2.09, 2.79, Color(0xFF38BDF8), 0.75, 0.23, 1.15),
-    (0.54, 1.05, 2.97, Color(0xFFA855F7), 0.70, 0.21, -1.2),
-    (0.46, 2.97, 2.62, Color(0xFFF472B6), 0.65, 0.18, 1.3),
-    (0.38, -0.70, 3.14, Color(0xFF22D3EE), 0.70, 0.18, -1.45),
-    (0.28, 1.57, 2.97, Color(0xFF818CF8), 0.75, 0.15, 1.6),
+  /// How strong the sound waves and ripples are in this state.
+  double get _waveStrength => switch (state) {
+    JarvisState.idle => 0.45,
+    JarvisState.listening => 1.0,
+    JarvisState.thinking => 0.65,
+    JarvisState.speaking => 1.0,
+  };
+
+  // Swirl bands: radius factor, start, sweep, gradient colors,
+  // alpha, width factor, rotation speed/direction.
+  static const _bands =
+      <(double, double, double, List<Color>, double, double, double)>[
+        (
+          0.92,
+          -2.6,
+          3.4,
+          [Color(0xFF22D3EE), Color(0xFF3B82F6), Color(0xFF8B5CF6), Color(0xFFEC4899)],
+          0.80,
+          0.30,
+          1.0,
+        ),
+        (
+          0.84,
+          0.6,
+          3.1,
+          [Color(0xFFF472B6), Color(0xFFA855F7), Color(0xFF06B6D4)],
+          0.75,
+          0.25,
+          -0.8,
+        ),
+        (
+          0.72,
+          -1.2,
+          3.3,
+          [Color(0xFF06B6D4), Color(0xFF6366F1), Color(0xFFF472B6)],
+          0.70,
+          0.20,
+          1.2,
+        ),
+        (
+          0.58,
+          1.8,
+          3.0,
+          [Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFDB2777)],
+          0.65,
+          0.16,
+          -1.4,
+        ),
+        (
+          0.44,
+          -0.4,
+          3.2,
+          [Color(0xFF22D3EE), Color(0xFFA855F7), Color(0xFFF472B6)],
+          0.60,
+          0.13,
+          1.7,
+        ),
+      ];
+
+  static const _rippleColors = [
+    Color(0xFFE0F2FE),
+    Color(0xFF38BDF8),
+    Color(0xFF818CF8),
+    Color(0xFFA855F7),
+    Color(0xFFF472B6),
+  ];
+
+  // Wave lines through the bubble: vertical offset factor, color,
+  // alpha, width factor, phase offset.
+  static const _waves = <(double, Color, double, double, double)>[
+    (0.0, Color(0xFFE0F2FE), 0.90, 0.045, 0.0),
+    (0.14, Color(0xFF22D3EE), 0.70, 0.038, 0.9),
+    (-0.14, Color(0xFFF472B6), 0.65, 0.038, 1.8),
+    (0.27, Color(0xFF818CF8), 0.55, 0.034, 2.7),
+    (-0.27, Color(0xFF38BDF8), 0.55, 0.034, 3.6),
   ];
 
   @override
@@ -139,10 +209,10 @@ class _BubblePainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final maxR = size.width / 2;
     final breathe = 1 + _amplitude * (pulse - 0.5) * 2;
-    final sphereR = maxR * 0.80 * breathe;
+    final sphereR = maxR * 0.78 * breathe;
 
     _paintHalo(canvas, center, maxR, breathe);
-    _paintOrbit(canvas, center, maxR, rotation);
+    _paintRipples(canvas, center, sphereR, maxR);
     _paintSphere(canvas, center, sphereR);
   }
 
@@ -155,67 +225,89 @@ class _BubblePainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: [
-            const Color(0xFF38BDF8).withValues(alpha: 0.36),
-            const Color(0xFF7C3AED).withValues(alpha: 0.16),
+            const Color(0xFF38BDF8).withValues(alpha: 0.32),
+            const Color(0xFF38BDF8).withValues(alpha: 0.08),
             const Color(0xFF38BDF8).withValues(alpha: 0),
           ],
-          stops: const [0, 0.5, 0.75],
+          stops: const [0, 0.55, 0.78],
         ).createShader(rect),
     );
   }
 
-  /// Thin orbit ring with dots around the bubble.
-  void _paintOrbit(
+  /// Ripple rings expanding outward from the bubble, fading as
+  /// they grow — the sound waves around it.
+  void _paintRipples(
     Canvas canvas,
     Offset center,
+    double sphereR,
     double maxR,
-    double rotation,
   ) {
-    final radius = maxR * 0.96;
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0xFF7DD3FC).withValues(alpha: 0.5);
-    // Two long arcs with gaps, slowly turning.
-    for (final offset in [0.0, math.pi]) {
-      canvas.drawArc(rect, rotation * 0.4 + offset, 2.2, false, paint);
-    }
-    final dotPaint = Paint()..color = const Color(0xFFE0F2FE);
-    for (final offset in [2.35, 2.35 + math.pi]) {
-      final angle = rotation * 0.4 + offset;
-      final pos = center + Offset(math.cos(angle), math.sin(angle)) * radius;
-      canvas.drawCircle(pos, maxR * 0.016, dotPaint);
+    final strength = _waveStrength;
+    for (var i = 0; i < _rippleColors.length; i++) {
+      final phase = (progress * 2 + i / _rippleColors.length) % 1.0;
+      final radius = sphereR * (1.04 + 0.24 * phase);
+      if (radius > maxR * 0.995) continue;
+      final alpha = (1 - phase) * 0.75 * strength;
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6 - 1.1 * phase
+          ..color = _rippleColors[i].withValues(alpha: alpha),
+      );
     }
   }
 
   void _paintSphere(Canvas canvas, Offset center, double sphereR) {
+    final rect = Rect.fromCircle(center: center, radius: sphereR);
     canvas.save();
-    canvas.clipPath(
-      Path()..addOval(Rect.fromCircle(center: center, radius: sphereR)),
-    );
+    canvas.clipPath(Path()..addOval(rect));
 
     // Base sphere: deep indigo glass.
-    final rect = Rect.fromCircle(center: center, radius: sphereR);
     canvas.drawCircle(
       center,
       sphereR,
       Paint()
         ..shader = RadialGradient(
-          center: const Alignment(-0.35, -0.4),
+          center: const Alignment(-0.38, -0.42),
+          radius: 1.05,
           colors: const [
-            Color(0xFF2B3A8F),
-            Color(0xFF172554),
-            Color(0xFF0B1026),
+            Color(0xFF4F6BFF),
+            Color(0xFF27348C),
+            Color(0xFF141B4D),
+            Color(0xFF070B24),
           ],
-          stops: const [0, 0.55, 1],
+          stops: const [0, 0.38, 0.72, 1],
         ).createShader(rect),
     );
 
-    // Iridescent swirl bands, each turning at its own speed.
-    for (final (radiusFactor, start, sweep, color, alpha, widthFactor, speed)
-        in _swirls) {
+    final blur = MaskFilter.blur(BlurStyle.normal, sphereR * 0.07);
+    final softBlur = MaskFilter.blur(BlurStyle.normal, sphereR * 0.04);
+
+    // Color glows inside the glass.
+    final glows = <(Offset, double, double, Color, double)>[
+      (Offset(0.62, -0.6), 0.72, 0.52, const Color(0xFF06B6D4), 0.55),
+      (Offset(-0.68, 0.64), 0.76, 0.55, const Color(0xFFDB2777), 0.50),
+      (Offset(-0.6, -0.52), 0.6, 0.47, const Color(0xFF3B82F6), 0.55),
+      (Offset(0.68, 0.68), 0.64, 0.52, const Color(0xFF7C3AED), 0.55),
+    ];
+    for (final (offset, w, h, color, alpha) in glows) {
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: center + offset * sphereR,
+          width: sphereR * 2 * w,
+          height: sphereR * 2 * h,
+        ),
+        Paint()
+          ..color = color.withValues(alpha: alpha)
+          ..maskFilter = blur,
+      );
+    }
+
+    // Iridescent swirl bands with gradient color, slowly turning.
+    for (final (radiusFactor, start, sweep, colors, alpha, widthFactor, speed)
+        in _bands) {
       final r = sphereR * radiusFactor;
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: r),
@@ -226,60 +318,80 @@ class _BubblePainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = sphereR * widthFactor
           ..strokeCap = StrokeCap.round
-          ..color = color.withValues(alpha: alpha),
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              for (final c in colors) c.withValues(alpha: alpha),
+            ],
+          ).createShader(rect)
+          ..maskFilter = softBlur,
       );
     }
 
     // Depth shadow lower-right.
     canvas.drawOval(
       Rect.fromCenter(
-        center: center + Offset(sphereR * 0.34, sphereR * 0.38),
-        width: sphereR * 1.35,
-        height: sphereR * 1.12,
+        center: center + Offset(sphereR * 0.46, sphereR * 0.55),
+        width: sphereR * 1.36,
+        height: sphereR * 1.05,
       ),
-      Paint()..color = const Color(0xFF0B1026).withValues(alpha: 0.45),
+      Paint()
+        ..color = const Color(0xFF05081C).withValues(alpha: 0.5)
+        ..maskFilter = blur,
     );
+
+    // Glowing sound waves through the bubble.
+    _paintWaves(canvas, center, sphereR, softBlur);
 
     // Rim lights.
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: sphereR * 0.94),
-      -3.05,
-      2.1,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = sphereR * 0.075
-        ..strokeCap = StrokeCap.round
-        ..color = const Color(0xFFE0F2FE).withValues(alpha: 0.85),
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: sphereR * 0.94),
-      0.44,
-      1.92,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = sphereR * 0.07
-        ..strokeCap = StrokeCap.round
-        ..color = const Color(0xFF22D3EE).withValues(alpha: 0.8),
-    );
+    final rims = <(double, double, Color, double)>[
+      (-2.9, 1.85, const Color(0xFFE0F2FE), 0.9),
+      (0.35, 1.7, const Color(0xFF22D3EE), 0.85),
+      (2.15, 1.35, const Color(0xFFF472B6), 0.8),
+    ];
+    for (final (start, sweep, color, alpha) in rims) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: sphereR * 0.95),
+        start,
+        sweep,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sphereR * 0.055
+          ..strokeCap = StrokeCap.round
+          ..color = color.withValues(alpha: alpha)
+          ..maskFilter = softBlur,
+      );
+    }
 
     // Specular highlights.
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: center + Offset(-sphereR * 0.38, -sphereR * 0.52),
-        width: sphereR * 0.56,
-        height: sphereR * 0.33,
-      ),
-      Paint()..color = Colors.white.withValues(alpha: 0.9),
+    canvas.save();
+    canvas.translate(
+      center.dx - sphereR * 0.4,
+      center.dy - sphereR * 0.56,
     );
+    canvas.rotate(-0.42);
     canvas.drawOval(
       Rect.fromCenter(
-        center: center + Offset(-sphereR * 0.26, -sphereR * 0.36),
-        width: sphereR * 0.26,
-        height: sphereR * 0.15,
+        center: Offset.zero,
+        width: sphereR * 0.58,
+        height: sphereR * 0.32,
       ),
-      Paint()..color = Colors.white.withValues(alpha: 0.55),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.95)
+        ..maskFilter = softBlur,
+    );
+    canvas.restore();
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: center + Offset(-sphereR * 0.32, -sphereR * 0.46),
+        width: sphereR * 0.26,
+        height: sphereR * 0.14,
+      ),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.7)
+        ..maskFilter = softBlur,
     );
 
     canvas.restore();
@@ -290,16 +402,55 @@ class _BubblePainter extends CustomPainter {
       sphereR,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..color = const Color(0xFF7DD3FC).withValues(alpha: 0.55),
+        ..strokeWidth = 1.8
+        ..color = const Color(0xFFBAE6FD).withValues(alpha: 0.65),
     );
+  }
+
+  void _paintWaves(
+    Canvas canvas,
+    Offset center,
+    double sphereR,
+    MaskFilter softBlur,
+  ) {
+    final strength = _waveStrength;
+    final phase = rotation * 3;
+    for (final (offsetFactor, color, alpha, widthFactor, phaseOffset)
+        in _waves) {
+      final baseY = center.dy + sphereR * offsetFactor;
+      final amplitude = sphereR * 0.16 * strength;
+      final path = Path();
+      const steps = 48;
+      for (var i = 0; i <= steps; i++) {
+        final xFactor = -1.05 + 2.1 * i / steps;
+        final x = center.dx + sphereR * xFactor;
+        final y =
+            baseY +
+            math.sin(xFactor * 4.4 + phase + phaseOffset) * amplitude;
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sphereR * widthFactor
+          ..strokeCap = StrokeCap.round
+          ..color = color.withValues(alpha: alpha * (0.55 + 0.45 * strength))
+          ..maskFilter = softBlur,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_BubblePainter oldDelegate) =>
       oldDelegate.state != state ||
       oldDelegate.pulse != pulse ||
-      oldDelegate.rotation != rotation;
+      oldDelegate.rotation != rotation ||
+      oldDelegate.progress != progress;
 }
 
 /// Animated voice waveform bars, shown while listening or speaking.
