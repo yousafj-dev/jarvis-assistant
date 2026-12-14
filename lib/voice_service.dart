@@ -31,6 +31,9 @@ class VoiceService {
   bool _retriedLocale = false;
   bool _retryPending = false;
   DateTime? _listenStartedAt;
+  DateTime? _sessionStartedAt;
+  int _restartCount = 0;
+  bool _userStopped = false;
 
   // Active listening session callbacks.
   void Function(String partial)? _onPartial;
@@ -69,7 +72,7 @@ class VoiceService {
     if (_sttReady) return true;
     try {
       _sttReady = await _stt.initialize(
-        onError: (_) => _handleListenError(),
+        onError: (error) => _handleListenError(error.errorMsg),
         onStatus: (status) {
           // Session ended without a final result: deliver whatever
           // partial text we have (may be empty) exactly once.
@@ -82,6 +85,10 @@ class VoiceService {
                 DateTime.now().difference(started) <
                     const Duration(milliseconds: 600)) {
               return; // Late status from the previous attempt.
+            }
+            if (_lastPartial.trim().isEmpty && _canRestart) {
+              _restartListening();
+              return;
             }
             _deliverFinal(_lastPartial);
           }
@@ -154,6 +161,9 @@ class VoiceService {
     _usingUrduLocale = true;
     _retriedLocale = false;
     _retryPending = false;
+    _sessionStartedAt = DateTime.now();
+    _restartCount = 0;
+    _userStopped = false;
 
     try {
       await _beginListen();
@@ -179,9 +189,9 @@ class VoiceService {
       listenOptions: SpeechListenOptions(
         localeId: _usingUrduLocale ? _sttLocaleId : _sttFallbackLocaleId,
         partialResults: true,
-        cancelOnError: true,
-        listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(milliseconds: 1500),
+        cancelOnError: false,
+        listenFor: const Duration(seconds: 60),
+        pauseFor: const Duration(milliseconds: 3000),
       ),
     );
   }
@@ -214,6 +224,7 @@ class VoiceService {
 
   /// Stop listening; the recognizer delivers its final result.
   Future<void> stopListening() async {
+    _userStopped = true;
     try {
       await _stt.stop();
     } catch (_) {
@@ -230,8 +241,8 @@ class VoiceService {
 
   void _deliverFinal(String text) {
     if (!_sessionActive || _finalDelivered) return;
-    if (text.trim().isEmpty && _canRetryLocale) {
-      _retryWithFallbackLocale();
+    if (text.trim().isEmpty && _canRestart) {
+      _restartListening();
       return;
     }
     _finalDelivered = true;
@@ -239,7 +250,7 @@ class VoiceService {
     _onFinal?.call(text);
   }
 
-  void _handleListenError() {
+  void _handleListenError(String errorMsg) {
     if (!_sessionActive || _finalDelivered) return;
     // If we already heard something usable, treat it as the result
     // instead of failing the whole turn.
@@ -247,13 +258,53 @@ class VoiceService {
       _deliverFinal(_lastPartial.trim());
       return;
     }
-    if (_canRetryLocale) {
+    // Only a language problem switches locale. No-match, speech
+    // timeout, busy and network errors usually mean the user had
+    // not started speaking yet, so listening simply restarts.
+    if (errorMsg.contains('language') && _canRetryLocale) {
       _retryWithFallbackLocale();
+      return;
+    }
+    if (_canRestart) {
+      _restartListening();
       return;
     }
     _finalDelivered = true;
     _sessionActive = false;
     _onListenError?.call();
+  }
+
+  /// A listening session may quietly restart while the user is
+  /// still getting ready to speak: up to 6 restarts within 25
+  /// seconds, never after the user tapped stop.
+  bool get _canRestart {
+    if (!_sessionActive || _finalDelivered || _userStopped) return false;
+    if (_restartCount >= 6) return false;
+    final started = _sessionStartedAt;
+    if (started == null) return false;
+    return DateTime.now().difference(started) <
+        const Duration(seconds: 25);
+  }
+
+  void _restartListening() {
+    _restartCount++;
+    _retryPending = true;
+    _lastPartial = '';
+    Future.delayed(const Duration(milliseconds: 400), () async {
+      _retryPending = false;
+      if (!_sessionActive || _finalDelivered || _userStopped) return;
+      try {
+        await _beginListen();
+      } catch (_) {
+        if (_canRestart) {
+          _restartListening();
+        } else {
+          _finalDelivered = true;
+          _sessionActive = false;
+          _onListenError?.call();
+        }
+      }
+    });
   }
 
   // ------------------------------------------------------------------
