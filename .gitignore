@@ -46,3 +46,13 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Security hygiene (26 Dec 2026) — secrets kabhi commit nahi
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+key.properties
+android/local.properties
+**/*service-account*.json
